@@ -84,19 +84,55 @@ def test_valve_requires_fail_safe():
         chmap([bad])
 
 
-def test_output_on_cio_rejected():
-    with pytest.raises(ValidationError, match="FIO0-7/EIO0-7"):
-        chmap([{**VALVE, "hw": "CIO0"}])
+def test_output_on_mio_rejected():
+    # MIO0-2 address the Mux80; never outputs
+    with pytest.raises(ValidationError, match="MIO"):
+        chmap([{**VALVE, "hw": "MIO0"}])
 
 
-def test_more_than_16_outputs_rejected():
+def test_output_on_unknown_line_rejected():
+    with pytest.raises(ValidationError):
+        chmap([{**VALVE, "hw": "DAC2"}])
+
+
+def test_all_22_output_lines_accepted():
+    lines = (
+        [f"FIO{j}" for j in range(8)]
+        + [f"EIO{j}" for j in range(8)]
+        + [f"CIO{j}" for j in range(4)]
+        + ["DAC0", "DAC1"]
+    )
     valves = [
         {"tag": f"valve.v{i}", "hw": hw, "kind": "valve", "fail_safe": "closed"}
-        for i, hw in enumerate([f"FIO{j}" for j in range(8)] + [f"EIO{j}" for j in range(8)])
+        for i, hw in enumerate(lines)
     ]
-    chmap(valves)  # exactly 16 is fine
-    with pytest.raises(ValidationError):
-        chmap([*valves, {"tag": "valve.v16", "hw": "CIO0", "kind": "valve", "fail_safe": "closed"}])
+    m = chmap(valves)
+    assert len(m.outputs()) == 22
+    assert m.controlled_mask() == 0x3FFFFF
+    assert m.dio_inhibit() == 0
+
+
+def test_cio_and_dac_bits():
+    m = chmap(
+        [
+            {**VALVE, "hw": "CIO2"},
+            {"tag": "valve.dac", "hw": "DAC1", "kind": "valve", "fail_safe": "open"},
+        ]
+    )
+    assert m.bit_index("valve.ox_main") == 18
+    assert m.bit_index("valve.dac") == 21
+    assert m.safe_word() == 1 << 21  # DAC1 fail-safe open (open_state high)
+    assert [c.tag for c in m.outputs()] == ["valve.ox_main", "valve.dac"]
+
+
+def test_output_word_from_registers():
+    from tbctl.config.models import output_word
+
+    # MIO bits (20-22) of DIO_STATE never leak into the output word
+    assert output_word(0x700001, 0.0, 0.0) == 0x000001
+    assert output_word(0x40000, 5.0, 0.0) == 0x140000
+    assert output_word(0, 0.0, 4.9) == 0x200000
+    assert output_word(0, 1.0, 0.0) == 0
 
 
 def test_unknown_rate_group_rejected():
@@ -150,7 +186,7 @@ def test_safe_word_and_polarity():
     )
     assert m.safe_word() == 0b0000_0100  # only valve.odd sits high when safe
     assert m.controlled_mask() == 0b0100_0111
-    assert m.dio_inhibit() == 0xFFFF & ~0b0100_0111
+    assert m.dio_inhibit() == 0x3FFFFF & ~0b0100_0111
 
 
 def test_bit_index_by_dio_number():

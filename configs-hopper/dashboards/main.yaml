@@ -1,0 +1,8 @@
+# Bring-up-Dashboard für SEN-A/SEN-B (Rohwerte) und VLV-21.
+name: main
+grid: {cols: 12, row_height_px: 40}
+panels:
+  - {id: p1, type: value_table, x: 0, y: 0, w: 4, h: 15, channels: ["sen_a.*"]}
+  - {id: p2, type: value_table, x: 4, y: 0, w: 4, h: 15, channels: ["sen_b.*"]}
+  - {id: p3, type: valve_panel, x: 8, y: 0, w: 4, h: 20}
+  - {id: p4, type: recorder_panel, x: 0, y: 15, w: 8, h: 6}

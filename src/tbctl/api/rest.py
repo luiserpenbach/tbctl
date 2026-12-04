@@ -104,16 +104,18 @@ def build_router(ctx: NodeContext) -> APIRouter:
                     REG_NAME["INTERP_VERSION"],
                 ]
             )
-            dio_state = int(ctx.iface.read_name("DIO_STATE"))
+            from tbctl.config.models import OUTPUT_READ_NAMES, output_word
+
+            dio_state = output_word(*ctx.iface.read_names(list(OUTPUT_READ_NAMES)))
         except Exception as e:
             device_error = str(e)
         chmap = ctx.bundle.channels.model
         valve_states = {}
         if device_error is None:
             for c in chmap.outputs():
-                from tbctl.config.models import dio_number
+                from tbctl.config.models import output_bit
 
-                level = (dio_state >> dio_number(c.hw)) & 1
+                level = (dio_state >> output_bit(c.hw)) & 1
                 active = level == chmap.active_level(c)
                 valve_states[c.tag] = (
                     ("open" if active else "closed")

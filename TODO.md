@@ -21,7 +21,11 @@ each section assumes the ones above it are done.
       `--config-dir`.
 - [ ] Node host: Raspberry Pi 5 in the cabinet, or a Linux server on the
       bench LAN (`docs/deployment.md` covers both).
-- [ ] Output budget: at most 16 sequencer outputs, all on FIO0-7 / EIO0-7.
+- [ ] Output budget: at most 22 sequencer outputs: FIO0-7, EIO0-7, CIO0-3
+      (DIO lines) and DAC0/DAC1 as 0 V / 5 V switching outputs (interp_version
+      2). DAC outputs are not recorded in the stream (the T7 cannot stream
+      DAC values back); keep valves whose edges matter for analysis on DIO.
+      EIO0 floats high for ~2.5 ms at power-up: avoid it for valves.
       Count the valves and igniters, and decide the igniter type (spark
       exciter, glow plug, torch) and its maximum on-time (`max_on_ms`).
 - [ ] Input budget: the T7 has 14 native AINs (more with a Mux80). Decide
@@ -45,7 +49,11 @@ and tests running. None of them describes Hopper hardware.
       `range`, calibration from the sensor certificates, rate groups.
 - [ ] For every valve, set `fail_safe` and `open_state` from the driver-board
       wiring (NO/NC, energise-to-open). Get these wrong and the valve's
-      "safe" state is wrong.
+      "safe" state is wrong. `configs-hopper` still assumes NC for all 20
+      VLV-21 valves (decided 2026-12-04 to settle this at stand integration),
+      and the DAC mapping (VALVE-01/06 per the VLV-21 table, the doc text
+      says 11/12) is unconfirmed: until then test unpressurised only, and
+      afterwards re-run §3 Test 4 and a node start with the final config.
 - [ ] `device.ip`, `connection`, `watchdog_timeout_s`; keep
       `record_outputs: true` unless §3 shows a problem.
 - [ ] Sequences: the real cold-flow, igniter and hot-fire procedures, each
@@ -78,7 +86,7 @@ and tests running. None of them describes Hopper hardware.
       runs up with cameras.
 - [ ] `uv run tbctl probe` (connectivity, firmware, serial), then
       `uv run tbctl deploy-lua` (flash + watchdog). The node must report
-      `interp_version 1` at start.
+      `interp_version 2` at start.
 
 ## 3. Hardware acceptance (§10.3) — the last report says "re-run required"
 
@@ -115,22 +123,46 @@ valve power off, 50 Hz stream, Windows laptop; branch `fix/hw-checkout-usb`):
   25 °C); it matches `TEMPERATURE_DEVICE_K` within 0.001 K. Open/saturated
   TC inputs read NaN instead of ±1e12 °C.
 
+**Ethernet bench run 2026-12-04** (T7 470045151, fw 1.0332, interp_version 2,
+node host ROCK 4C+ over Ethernet, valve power off, `tools/run_timing_report.py
+--connection ethernet`, DIO_STATE poll ~1.4 ms, no logic analyser):
+
+- Test 1: the full 100-step pattern runs to DONE (the old OOM is gone); 98-99
+  edges, all within ±0.8 ms of nominal. Found and fixed a real bug: LOAD
+  blocks the Lua loop ~0.6 s and the interval backlog was then paid out
+  after FIRE, so a FIRE within ~1 s of LOAD ran the first ~0.5 s of the
+  sequence at double speed (DONE at 3475 ms instead of 3989 ms). Lua now
+  restarts the interval after LOAD and at FIRE; re-measured FIRE right after
+  LOAD: DONE at 3985 ms, edges within ±0.8 ms. Deployed to flash.
+- Test 2: abort 4.7 ms; igniter guard trips (IGNITER_GUARD). On-time not
+  resolvable by polling.
+- Test 3: heartbeat stop 396/397/397 ms (≤ 502). Real T7 Ethernet cable pull
+  while RUNNING: ABORTED / HB_TIMEOUT, output back to safe (latency not
+  measurable from the host).
+- Test 4: all 20 configs-hopper outputs (FIO/EIO/CIO + DAC0/DAC1) driven
+  non-safe (0x3FFCFF), Lua killed → 0x000000 after the watchdog. PASS.
+- Still open: Test 5, the soak, a logic analyser for the official sign-off.
+
 - [ ] Test 1, step timing: the full 100-step `timing_test`, every edge within
       3 ms. It **FAILED** last time (Lua out of memory, only 8/100 steps ran).
       The streaming LOAD parse that fixes this has not run on hardware yet,
-      so also check that a full 128 + 128 step table loads.
+      so also check that a full 126 + 126 step table loads (interp_version 2:
+      8-byte steps, 22-bit output word).
 - [ ] Test 2: abort latency, and the **igniter guard** trip (it was not
       measured last time).
 - [ ] Test 3: heartbeat-loss abort with a real Ethernet pull (last time it
       was a USB proxy), ≤ 502 ms.
 - [ ] Test 4: Lua killed → hardware watchdog puts the outputs at safe_word.
-      It **FAILED** last time; the startup-delay fix is unconfirmed.
+      It **FAILED** last time; the startup-delay fix is unconfirmed. Since
+      interp_version 2 also check CIO0-3 and the DAC0/DAC1 valve outputs
+      (`WATCHDOG_DAC*_DEFAULT`).
 - [ ] Test 5: power-cycle while ARMED (never run). Outputs must be fail-safe
       at boot, and `sequencer.lua` must autostart to IDLE (autostart after a
       USB pull verified 2026-10-22, not while ARMED).
 - [ ] §10.4 soak: 8 h with zero sample loss (`tbctl soak`). It never finished.
 - [ ] **New since then:** valve/igniter states are now streamed
-      (`FIO_EIO_STATE` in the scan list). Check that LJM accepts it in
+      (`FIO_EIO_STATE`, plus `CIO_STATE` when a CIO line is used; DAC
+      outputs cannot be streamed and are not recorded). Check that LJM accepts it in
       stream mode, and that there is no `SYSTEM_MEMORY_BEREFT` with the full
       channel count, Lua and the FIFO loaded together. Check the recorded
       0/1 edges against the logic analyser (expect within one scan period).

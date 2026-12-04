@@ -30,6 +30,10 @@ from collections.abc import Callable
 import numpy as np
 
 from tbctl.config.models import (
+    DAC_ON_VOLTS,
+    DAC_OUTPUT_BITS,
+    DIO_OUTPUT_MASK,
+    OUTPUT_WORD_MASK,
     AnalogInChannel,
     ChannelMap,
     IgniterChannel,
@@ -41,7 +45,7 @@ from tbctl.config.models import (
     ThermocoupleChannel,
     ValveChannel,
     cross_validate_sim,
-    dio_number,
+    output_bit,
 )
 from tbctl.crc import crc16_ccitt_false
 from tbctl.hw.ljm_iface import StreamRateError
@@ -62,6 +66,7 @@ from tbctl.services.thermocouple import T7_TEMP_SENSOR_AIN, t7_temp_sensor_volts
 
 _NAME_OF = REG_NAME  # logical -> LJM register name
 DIO_SCAN_NAME = "FIO_EIO_STATE"  # see tbctl.services.acquisition
+CIO_SCAN_NAME = "CIO_STATE"
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +85,7 @@ class ChamberSim:
     def __init__(self, cfg: SimChamber, chmap: ChannelMap):
         def line(tag: str) -> tuple[int, int]:
             c = chmap.by_tag(tag)
-            return dio_number(c.hw), chmap.active_level(c)
+            return output_bit(c.hw), chmap.active_level(c)
 
         self.cfg = cfg
         self._ox, self._fuel = line(cfg.ox_valve), line(cfg.fuel_valve)
@@ -158,7 +163,7 @@ class LuaSequencerSim:
         self.step_w: list[int] = []
         self.abort_t: list[int] = []
         self.abort_w: list[int] = []
-        self.dio_inhibit = 0xFFFF
+        self.dio_inhibit = OUTPUT_WORD_MASK
         self.safe_word = 0
         self.igniter_guard_ms = 0
         self.igniter_mask = 0
@@ -217,8 +222,10 @@ class LuaSequencerSim:
     def _parse(self, raw: bytes) -> bool:
         if len(raw) < HEADER_BYTES + TRAILER_BYTES:
             return False
-        n_steps, n_abort, inhibit, safe, guard, mask = struct.unpack_from("<HHHHHH", raw, 0)
+        n_steps, n_abort, inhibit, safe, guard, mask = struct.unpack_from("<HHIIHI", raw, 0)
         if n_steps > MAX_STEPS or n_abort > MAX_STEPS:
+            return False
+        if max(inhibit, safe, mask) > OUTPUT_WORD_MASK:
             return False
         expect = HEADER_BYTES + (n_steps + n_abort) * STEP_BYTES + TRAILER_BYTES
         if len(raw) != expect:
@@ -228,10 +235,10 @@ class LuaSequencerSim:
         for dst_t, dst_w, count in ((step_t, step_w, n_steps), (abort_t, abort_w, n_abort)):
             prev = -1
             for _ in range(count):
-                t_ms, word = struct.unpack_from("<IH", raw, off)
+                t_ms, word = struct.unpack_from("<II", raw, off)
                 off += STEP_BYTES
-                if t_ms < prev:
-                    return False  # non-monotonic
+                if t_ms < prev or word > OUTPUT_WORD_MASK:
+                    return False  # non-monotonic / out-of-range word
                 prev = t_ms
                 dst_t.append(t_ms)
                 dst_w.append(word)
@@ -318,7 +325,7 @@ class LuaSequencerSim:
             self.igniter_on_ms += dt_ms
             if self.igniter_on_ms > self.igniter_guard_ms:
                 # force igniter low immediately, then abort
-                self._apply_word(self._m.dio_word16() & ~self.igniter_mask & 0xFFFF)
+                self._apply_word(self._m.output_word() & ~self.igniter_mask & OUTPUT_WORD_MASK)
                 return False
         else:
             self.igniter_on_ms = 0
@@ -342,7 +349,7 @@ class LuaSequencerSim:
                 self._apply_word(self.step_w[i - 1])
                 i += 1
             self.cur_step = i
-            if not self._track_igniter(self._m.dio_word16(), 1):
+            if not self._track_igniter(self._m.output_word(), 1):
                 self._start_abort(SeqError.IGNITER_GUARD)
                 return
             if not self._check_heartbeat():
@@ -385,7 +392,8 @@ class MockDevice:
         self._open = False
         self._regs: dict[str, float] = {}
         self._dio_state = 0  # u32 electrical image
-        # DIO word history (time, word16) so streamed FIO_EIO_STATE samples
+        self._dac = {"DAC0": 0.0, "DAC1": 0.0}  # DAC output volts
+        # output-word history (time, word) so streamed FIO_EIO_STATE samples
         # see edges at their 1 ms tick time, not at block read time
         self._dio_hist_t: list[float] = []
         self._dio_hist_w: list[int] = []
@@ -454,21 +462,38 @@ class MockDevice:
                 self._tick_at = start + (k + 1) / 1000.0
                 self._lua.tick()
                 if self._chamber is not None:
-                    self._chamber.step(self._tick_at, self.dio_word16())
+                    self._chamber.step(self._tick_at, self.output_word())
         finally:
             self._tick_at = None
 
     # ----------------------------------------------------------- DIO image
-    def apply_dio_masked(self, word16: int, inhibit16: int) -> None:
-        keep = self._dio_state & (0xFFFF0000 | (inhibit16 & 0xFFFF))
-        self._dio_state = keep | (word16 & ~inhibit16 & 0xFFFF)
+    def apply_dio_masked(self, word: int, inhibit: int) -> None:
+        """Apply an output word like the Lua U.A_: DIO bits 0-19 through the
+        inhibit mask, DAC bits 20/21 as 0/5 V unless inhibited."""
+        self._apply_dio_only(word, inhibit)
+        for dac, bit in DAC_OUTPUT_BITS.items():
+            if not inhibit >> bit & 1:
+                self._dac[dac] = DAC_ON_VOLTS if word >> bit & 1 else 0.0
         self._note_dio()
 
+    def _apply_dio_only(self, word: int, inhibit: int) -> None:
+        keep = self._dio_state & (~DIO_OUTPUT_MASK | (inhibit & DIO_OUTPUT_MASK))
+        self._dio_state = keep | (word & ~inhibit & DIO_OUTPUT_MASK)
+
+    def output_word(self) -> int:
+        """22-bit output word: DIO0-19 + DAC0/DAC1 bits (see config.models)."""
+        word = self._dio_state & DIO_OUTPUT_MASK
+        for dac, bit in DAC_OUTPUT_BITS.items():
+            if self._dac[dac] > DAC_ON_VOLTS / 2:
+                word |= 1 << bit
+        return word
+
     def dio_word16(self) -> int:
-        return self._dio_state & 0xFFFF
+        """Full output word (name kept from the 16-bit era for callers/tests)."""
+        return self.output_word()
 
     def _note_dio(self) -> None:
-        w = self.dio_word16()
+        w = self.output_word()
         if self._dio_hist_w and self._dio_hist_w[-1] == w:
             return
         self._dio_hist_t.append(self._clock() if self._tick_at is None else self._tick_at)
@@ -477,9 +502,9 @@ class MockDevice:
             del self._dio_hist_t[:5_000], self._dio_hist_w[:5_000]
 
     def dio_word_at(self, t: float) -> int:
-        """DIO word (16-bit) as it was at mock-clock time t."""
+        """Output word as it was at mock-clock time t."""
         i = bisect.bisect_right(self._dio_hist_t, t) - 1
-        return self._dio_hist_w[max(i, 0)] if self._dio_hist_w else self.dio_word16()
+        return self._dio_hist_w[max(i, 0)] if self._dio_hist_w else self.output_word()
 
     # ------------------------------------------------------------ registers
     def open(self) -> None:
@@ -516,8 +541,10 @@ class MockDevice:
 
     def read_name(self, name: str) -> float:
         self.advance()
+        if name in self._dac:
+            return self._dac[name]
         if name in self._by_hw and isinstance(self._by_hw[name], ValveChannel | IgniterChannel):
-            return float((self._dio_state >> dio_number(name)) & 1)
+            return float((self._dio_state >> output_bit(name)) & 1)
         if name == "DIO_STATE":
             return float(self._dio_state)
         if name == "DIO_INHIBIT":
@@ -533,8 +560,12 @@ class MockDevice:
 
     def write_name(self, name: str, value: float) -> None:
         self.advance()
+        if name in self._dac:
+            self._dac[name] = float(value)
+            self._note_dio()
+            return
         if name in self._by_hw and isinstance(self._by_hw[name], ValveChannel | IgniterChannel):
-            bit = dio_number(name)
+            bit = output_bit(name)
             if value:
                 self._dio_state |= 1 << bit
             else:
@@ -545,7 +576,8 @@ class MockDevice:
             self._dio_inhibit_reg = int(value)
             return
         if name == "DIO_STATE":
-            self.apply_dio_masked(int(value) & 0xFFFF, self._dio_inhibit_reg & 0xFFFF)
+            self._apply_dio_only(int(value), self._dio_inhibit_reg)
+            self._note_dio()
             return
         self._regs[name] = float(value)
         if name == _NAME_OF["CMD"]:
@@ -590,7 +622,7 @@ class MockDevice:
         self, scan_names: list[str], scan_rate_hz: float, scans_per_read: int
     ) -> float:
         for n in scan_names:
-            if n not in self._by_hw and n not in (DIO_SCAN_NAME, T7_TEMP_SENSOR_AIN):
+            if n not in self._by_hw and n not in (DIO_SCAN_NAME, CIO_SCAN_NAME, T7_TEMP_SENSOR_AIN):
                 raise ValueError(f"cannot stream unknown hw {n!r}")
         self._scan_names = list(scan_names)
         self._scan_rate = float(scan_rate_hz)
@@ -620,7 +652,9 @@ class MockDevice:
             t = self._stream_t0 + (self._stream_idx + i) / self._scan_rate
             for j, name in enumerate(self._scan_names):
                 if name == DIO_SCAN_NAME:
-                    block[i, j] = float(self.dio_word_at(t))
+                    block[i, j] = float(self.dio_word_at(t) & 0xFFFF)
+                elif name == CIO_SCAN_NAME:
+                    block[i, j] = float((self.dio_word_at(t) >> 16) & 0xF)
                 elif name == T7_TEMP_SENSOR_AIN:
                     cj_c = self._regs.get("TEMPERATURE_DEVICE_K", 298.15) - 273.15
                     block[i, j] = t7_temp_sensor_volts(cj_c)

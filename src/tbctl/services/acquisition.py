@@ -30,6 +30,7 @@ from tbctl.config.models import (
     PolynomialCal,
     TableCal,
     ThermocoupleChannel,
+    is_dac_output,
 )
 from tbctl.hw.ljm_iface import DeviceError, DeviceInterface, StreamRateError
 from tbctl.services.thermocouple import (
@@ -51,6 +52,8 @@ WATCHDOG_FEED_REG = "DIO_STATE"  # any cheap read that works while streaming
 # Streamed DIO image covering DIO 0-15, i.e. every possible sequencer output
 # (FIO0-7 + EIO0-7). Read-only and does not change line direction.
 DIO_SCAN_NAME = "FIO_EIO_STATE"
+# CIO0-3 = output-word bits 16-19; streamed as a second column when used
+CIO_SCAN_NAME = "CIO_STATE"
 
 
 class RingBuffer:
@@ -196,7 +199,14 @@ class AcquisitionService:
         self.scan_rate_hz = self._stream_rates[0]
         # outputs: one extra scan entry (the DIO word), split into a 0/1
         # "open/on" column per output, recorded in the fastest input group
-        self._outputs = chmap.outputs() if chmap.device.record_outputs and inputs else []
+        # DAC outputs (output bits 20/21) cannot be streamed back from the
+        # T7, so they are not recorded; FIO/EIO/CIO lines are.
+        self._outputs = (
+            [c for c in chmap.outputs() if not is_dac_output(c.hw)]
+            if chmap.device.record_outputs and inputs
+            else []
+        )
+        self._cio_col = False
         self._output_bits = [(chmap.bit_index(c.tag), chmap.active_level(c)) for c in self._outputs]
         output_group = (
             max(
@@ -208,6 +218,9 @@ class AcquisitionService:
         )
         if self._outputs:
             self._scan_names.append(DIO_SCAN_NAME)
+            if any(bit >= 16 for bit, _level in self._output_bits):
+                self._scan_names.append(CIO_SCAN_NAME)
+                self._cio_col = True
         # cold junction: stream the T7 temperature sensor, last scan entry
         self._cj_col: int | None = None
         if any(isinstance(c, ThermocoupleChannel) for c in inputs):
@@ -471,6 +484,11 @@ class AcquisitionService:
             # LJM fills skipped scans with -9999 (LJM_DUMMY_VALUE): no state known
             valid = np.isfinite(raw) & (raw >= 0)
             word = np.where(valid, raw, 0).astype(np.int64)
+            if self._cio_col:
+                cio = volts[:, n_in + 1]
+                cio_ok = np.isfinite(cio) & (cio >= 0)
+                valid &= cio_ok
+                word |= (np.where(cio_ok, cio, 0).astype(np.int64) & 0xF) << 16
             states = np.column_stack(
                 [((word >> bit) & 1) == level for bit, level in self._output_bits]
             ).astype(np.float64)

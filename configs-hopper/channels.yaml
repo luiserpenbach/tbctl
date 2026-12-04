@@ -1,0 +1,101 @@
+# Hopper-Prüfstand: SEN-20 (2x) und VLV-21 an LabJack T7 + Mux80.
+# Quelle: Docs "SEN-20 Sensor-Board v1" (DB37-Tabelle, Stand 28.10.) und
+# "VLV-21 Ventil-Board v1" (Software-Übersicht). ENTWURF, vor dem ersten
+# Einschalten der Versorgungen gegen die Hardware prüfen.
+#
+# Sensoren: noch keine Zuordnung Kanal -> Sensor. Alle Kanäle liefern daher
+# Rohwerte: 0-10-V-Kanäle in V (1:1), 4-20-mA-Kanäle in mA (I = U / 250 Ohm,
+# also mA = 4 * V). Sobald ein Sensor an einem Port hängt: tag, name, unit
+# und cal auf den Sensor umstellen (cal aus dem Datenblatt/Kalibrierschein).
+#   SEN-A an Mux80 X3 (AIN48-71), SEN-B an X4 (AIN72-95 = X3 + 24).
+#   Alle Kanäle single-ended, +-10 V (SEN-20 "Betrieb und T7-Konfiguration").
+#   HK2 = Board-Masseoffset; wird hier nur aufgezeichnet, NICHT abgezogen.
+#
+# Ventile: alle 20 VLV-21-Kanäle. FIO0-7/EIO2-7/CIO0-3 schaltet der Sequencer
+# als DIO, VALVE-01 (DAC1) und VALVE-06 (DAC0) als 0 V / 5 V (interp_version 2).
+# Hinweis: DAC-Ventile werden nicht im Stream aufgezeichnet (der T7 kann den
+# DAC-Wert nicht streamen); live angezeigt und geschaltet werden sie normal.
+# VLV-21 ist ein High-Side-Schalter: IN high = Ventil bestromt, low/Pull-down
+# = stromlos. Daher open_state: high. fail_safe: closed setzt voraus, dass
+# jedes Ventil stromlos geschlossen (NC) ist -- so treiben Abort-Tabelle,
+# Hardware-Watchdog (alle LOW, DACs 0 V) und Pull-downs dasselbe. Für ein NO-Ventil
+# (stromlos offen) muss fail_safe: open UND open_state: low gesetzt werden.
+# TODO: Ventiltyp (NC/NO) je Kanal bestätigen.
+device:
+  ip: 192.168.10.20
+  connection: ethernet   # node on the ROCK 4C+ (bench LAN); "usb" for a laptop
+  watchdog_timeout_s: 5
+  record_outputs: true
+
+rate_groups:
+  default: {rate_hz: 100}
+
+channels:
+
+  # ---- SEN-A an Mux80 X3 ----
+  - {tag: sen_a.v01, name: SEN-A V01, hw: AIN60, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v02, name: SEN-A V02, hw: AIN58, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v03, name: SEN-A V03, hw: AIN56, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v04, name: SEN-A V04, hw: AIN54, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v05, name: SEN-A V05, hw: AIN50, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v06, name: SEN-A V06, hw: AIN65, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v07, name: SEN-A V07, hw: AIN67, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v08, name: SEN-A V08, hw: AIN63, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v09, name: SEN-A V09, hw: AIN52, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v10, name: SEN-A V10, hw: AIN48, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v11, name: SEN-A V11, hw: AIN66, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v12, name: SEN-A V12, hw: AIN62, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v13, name: SEN-A V13, hw: AIN59, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v14, name: SEN-A V14, hw: AIN53, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v15, name: SEN-A V15, hw: AIN49, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.i01, name: SEN-A I01, hw: AIN64, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_a.i02, name: SEN-A I02, hw: AIN61, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_a.i03, name: SEN-A I03, hw: AIN57, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_a.i04, name: SEN-A I04, hw: AIN55, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_a.i05, name: SEN-A I05, hw: AIN51, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_a.hk2, name: SEN-A HK2, hw: AIN69, kind: analog_in, unit: V, range: 10.0}
+
+  # ---- SEN-B an Mux80 X4 ----
+  - {tag: sen_b.v01, name: SEN-B V01, hw: AIN84, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v02, name: SEN-B V02, hw: AIN82, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v03, name: SEN-B V03, hw: AIN80, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v04, name: SEN-B V04, hw: AIN78, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v05, name: SEN-B V05, hw: AIN74, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v06, name: SEN-B V06, hw: AIN89, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v07, name: SEN-B V07, hw: AIN91, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v08, name: SEN-B V08, hw: AIN87, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v09, name: SEN-B V09, hw: AIN76, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v10, name: SEN-B V10, hw: AIN72, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v11, name: SEN-B V11, hw: AIN90, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v12, name: SEN-B V12, hw: AIN86, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v13, name: SEN-B V13, hw: AIN83, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v14, name: SEN-B V14, hw: AIN77, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.v15, name: SEN-B V15, hw: AIN73, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_b.i01, name: SEN-B I01, hw: AIN88, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_b.i02, name: SEN-B I02, hw: AIN85, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_b.i03, name: SEN-B I03, hw: AIN81, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_b.i04, name: SEN-B I04, hw: AIN79, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_b.i05, name: SEN-B I05, hw: AIN75, kind: analog_in, unit: mA, range: 10.0, cal: {kind: linear, gain: 4.0}}
+  - {tag: sen_b.hk2, name: SEN-B HK2, hw: AIN93, kind: analog_in, unit: V, range: 10.0}
+
+  # ---- VLV-21 (DB15 zum T7, DB37 zum Mux80 X2) ----
+  - {tag: valve.v01, name: VALVE-01, hw: DAC1, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v02, name: VALVE-02, hw: FIO2, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v03, name: VALVE-03, hw: FIO6, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v04, name: VALVE-04, hw: EIO3, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v05, name: VALVE-05, hw: EIO7, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v06, name: VALVE-06, hw: DAC0, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v07, name: VALVE-07, hw: FIO0, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v08, name: VALVE-08, hw: FIO4, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v09, name: VALVE-09, hw: CIO2, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v10, name: VALVE-10, hw: EIO5, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v11, name: VALVE-11, hw: FIO1, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v12, name: VALVE-12, hw: FIO5, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v13, name: VALVE-13, hw: CIO0, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v14, name: VALVE-14, hw: CIO3, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v15, name: VALVE-15, hw: EIO4, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v16, name: VALVE-16, hw: FIO3, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v17, name: VALVE-17, hw: FIO7, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v18, name: VALVE-18, hw: CIO1, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v19, name: VALVE-19, hw: EIO2, kind: valve, fail_safe: closed, open_state: high}
+  - {tag: valve.v20, name: VALVE-20, hw: EIO6, kind: valve, fail_safe: closed, open_state: high}

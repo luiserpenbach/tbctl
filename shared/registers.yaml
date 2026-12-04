@@ -17,7 +17,8 @@
 meta:
   # Version of the host<->Lua register interface + interpreter logic.
   # Python refuses to talk to a Lua interpreter reporting a different version.
-  interp_version: 1
+  # 2: 22-bit output words (CIO0-3, DAC0/DAC1 as outputs), u32 table fields.
+  interp_version: 2
 
 # ---------------------------------------------------------------------------
 # USER_RAM slot allocation.
@@ -75,7 +76,7 @@ fifo:
     allocate_register: USER_RAM_FIFO0_ALLOCATE_NUM_BYTES
     bytes_in_fifo_register: USER_RAM_FIFO0_NUM_BYTES_IN_FIFO
     empty_register: USER_RAM_FIFO0_EMPTY
-    allocate_bytes: 2048   # max table: 10B header + 256*6B steps + 2B CRC = 1548 B
+    allocate_bytes: 2048   # max table: 18B header + 252*8B steps + 2B CRC = 2036 B
 
 # ---------------------------------------------------------------------------
 # Shared enums (identical numeric values in Python and Lua).
@@ -113,11 +114,12 @@ constants:
   default_hb_timeout_ms: 500
   default_igniter_guard_ms: 2000
   tick_ms: 1               # Lua LJ.IntervalConfig period
-  max_steps: 128           # per table (main and abort each)
+  max_steps: 126           # per table (main and abort each); 2x126 fit the 2048 B FIFO
   min_step_spacing_ms: 2
-  step_bytes: 6            # t_ms u32 + dio_word u16
-  # NOTE: header extended from the original §5 spec (10 B) by igniter_mask u16
-  # (12 B total) — the D9 igniter guard needs to know which DIO bit is the
-  # igniter line, and the mask must live inside the CRC-protected region.
-  header_bytes: 12
+  step_bytes: 8            # t_ms u32 + dio_word u32 (22-bit output word)
+  # NOTE: header extended from the original §5 spec (10 B) by igniter_mask —
+  # the D9 igniter guard needs to know which output bit is the igniter line,
+  # and the mask must live inside the CRC-protected region. interp_version 2
+  # widened inhibit/safe_word/igniter_mask to u32: 2+2+4+4+2+4 = 18 B.
+  header_bytes: 18
   trailer_bytes: 2

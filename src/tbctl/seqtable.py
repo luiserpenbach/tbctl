@@ -2,15 +2,19 @@
 
 Little-endian, all integers unsigned:
 
-    header (12 bytes):
+    header (18 bytes):
       n_steps        u16
       n_abort_steps  u16
-      dio_inhibit    u16   # bits NOT controlled by the sequencer
-      safe_word      u16   # fail-safe output image
+      dio_inhibit    u32   # output-word bits NOT controlled by the sequencer
+      safe_word      u32   # fail-safe output image
       igniter_guard_ms u16   # D9; 0 = no igniter bit present
-      igniter_mask     u16   # DIO bit(s) of the igniter line the guard watches
-    steps:      n_steps       x (t_ms u32, dio_word u16)
-    abort:      n_abort_steps x (t_ms u32, dio_word u16)
+      igniter_mask     u32   # output bit(s) of the igniter line the guard watches
+    steps:      n_steps       x (t_ms u32, dio_word u32)
+    abort:      n_abort_steps x (t_ms u32, dio_word u32)
+
+Words are 22-bit output words (interp_version 2): bits 0-19 = DIO0-19
+(FIO/EIO/CIO), bit 20 = DAC0, bit 21 = DAC1 (see tbctl.config.models).
+Interp_version 1 used u16 words and a 12-byte header.
     trailer (2 bytes):
       crc16          u16   # CRC-16/CCITT-FALSE over header+steps+abort
 
@@ -32,8 +36,10 @@ from dataclasses import dataclass, field
 from tbctl.crc import crc16_ccitt_false
 from tbctl.hw.registers_gen import HEADER_BYTES, MAX_STEPS, STEP_BYTES, TRAILER_BYTES
 
-_HEADER = struct.Struct("<HHHHHH")
-_STEP = struct.Struct("<IH")
+WORD_MASK = 0x3FFFFF  # 22-bit output word; must match config.models.OUTPUT_WORD_MASK
+
+_HEADER = struct.Struct("<HHIIHI")
+_STEP = struct.Struct("<II")
 _CRC = struct.Struct("<H")
 
 assert _HEADER.size == HEADER_BYTES
@@ -48,13 +54,13 @@ class TableFormatError(Exception):
 @dataclass(frozen=True)
 class Step:
     t_ms: int  # u32 offset from FIRE (main) or abort start (abort)
-    dio_word: int  # u16 full output state
+    dio_word: int  # 22-bit full output state (u32 on the wire)
 
     def __post_init__(self) -> None:
         if not 0 <= self.t_ms <= 0xFFFFFFFF:
             raise TableFormatError(f"t_ms {self.t_ms} out of u32 range")
-        if not 0 <= self.dio_word <= 0xFFFF:
-            raise TableFormatError(f"dio_word {self.dio_word:#x} out of u16 range")
+        if not 0 <= self.dio_word <= WORD_MASK:
+            raise TableFormatError(f"dio_word {self.dio_word:#x} out of 22-bit range")
 
 
 @dataclass(frozen=True)
@@ -67,14 +73,14 @@ class StepTable:
     abort: tuple[Step, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
-        for name, val in (
-            ("dio_inhibit", self.dio_inhibit),
-            ("safe_word", self.safe_word),
-            ("igniter_guard_ms", self.igniter_guard_ms),
-            ("igniter_mask", self.igniter_mask),
+        for name, val, top in (
+            ("dio_inhibit", self.dio_inhibit, WORD_MASK),
+            ("safe_word", self.safe_word, WORD_MASK),
+            ("igniter_guard_ms", self.igniter_guard_ms, 0xFFFF),
+            ("igniter_mask", self.igniter_mask, WORD_MASK),
         ):
-            if not 0 <= val <= 0xFFFF:
-                raise TableFormatError(f"{name} {val:#x} out of u16 range")
+            if not 0 <= val <= top:
+                raise TableFormatError(f"{name} {val:#x} out of range (max {top:#x})")
         for what, steps in (("steps", self.steps), ("abort", self.abort)):
             if len(steps) > MAX_STEPS:
                 raise TableFormatError(f"{what}: {len(steps)} exceeds {MAX_STEPS}")

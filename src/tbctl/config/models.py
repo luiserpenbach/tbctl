@@ -21,17 +21,26 @@ from pydantic import (
 )
 
 # ---------------------------------------------------------------------------
-# DIO naming: global DIO numbers on the T7. The 16-bit sequence state word
-# maps 1:1 onto DIO_STATE bits 0..15, so sequencer outputs must live on
-# FIO0-7 (bits 0-7) or EIO0-7 (bits 8-15). "Bit index assigned
-# deterministically by sorted DIO number" (§4.1) — the bit IS the DIO number,
-# which keeps the Lua loop a single masked DIO_STATE write.
+# Output word (sequencer state word, 22 bits). "Bit index assigned
+# deterministically by sorted DIO number" (§4.1):
+#   bits  0-19  FIO0-7, EIO0-7, CIO0-3 — the bit IS the DIO number, so the
+#               Lua loop writes them as one masked DIO_STATE write
+#   bit  20     DAC0 used as a 0 V / 5 V switching output
+#   bit  21     DAC1 likewise
+# MIO0-2 (DIO20-22) drive the Mux80 address lines and are never outputs;
+# their DIO numbers overlap bits 20-22 of DIO_STATE, which is why the DAC
+# bits are virtual and masked off before every DIO_STATE write.
+# All words stay below 2^22: T7 Lua numbers are float32 (exact to 2^24).
 # ---------------------------------------------------------------------------
 _DIO_BANKS = {"FIO": (0, 8), "EIO": (8, 8), "CIO": (16, 4), "MIO": (20, 3)}
 _DIO_RE = re.compile(r"^(FIO|EIO|CIO|MIO)([0-9]+)$")
 _AIN_RE = re.compile(r"^AIN([0-9]+)$")
 
-MAX_OUTPUT_BITS = 16
+MAX_OUTPUT_BITS = 22
+DIO_OUTPUT_MASK = 0xFFFFF  # bits 0-19 = DIO lines written via DIO_STATE
+OUTPUT_WORD_MASK = (1 << MAX_OUTPUT_BITS) - 1
+DAC_OUTPUT_BITS = {"DAC0": 20, "DAC1": 21}
+DAC_ON_VOLTS = 5.0  # VLV-21: 5 V gives margin over V_IN(H) 2.0 V, below 6 V abs. max
 
 # T7 analog input settings, written to the device before every stream start.
 # AIN#_RANGE takes one of these (+-V). AIN#_NEGATIVE_CH is 199 for
@@ -81,6 +90,34 @@ def dio_number(hw: str) -> int:
     if idx >= count:
         raise ValueError(f"{hw!r}: {bank} has only {count} lines")
     return base + idx
+
+
+def output_bit(hw: str) -> int:
+    """Bit of an output line in the 22-bit output word (see table above)."""
+    if hw in DAC_OUTPUT_BITS:
+        return DAC_OUTPUT_BITS[hw]
+    bit = dio_number(hw)
+    if bit >= 20:
+        raise ValueError(f"{hw!r}: MIO lines address the Mux80 and cannot be outputs")
+    return bit
+
+
+def is_dac_output(hw: str) -> bool:
+    return hw in DAC_OUTPUT_BITS
+
+
+def output_word(dio_state: int, dac0_volts: float = 0.0, dac1_volts: float = 0.0) -> int:
+    """Assemble the 22-bit output word from DIO_STATE and the DAC readbacks."""
+    word = int(dio_state) & DIO_OUTPUT_MASK
+    if dac0_volts > DAC_ON_VOLTS / 2:
+        word |= 1 << DAC_OUTPUT_BITS["DAC0"]
+    if dac1_volts > DAC_ON_VOLTS / 2:
+        word |= 1 << DAC_OUTPUT_BITS["DAC1"]
+    return word
+
+
+# registers to read (in this order) for output_word()
+OUTPUT_READ_NAMES = ("DIO_STATE", "DAC0", "DAC1")
 
 
 class StrictModel(BaseModel):
@@ -244,7 +281,7 @@ class ValveChannel(StrictModel):
     @field_validator("hw")
     @classmethod
     def _dio(cls, v: str) -> str:
-        dio_number(v)
+        output_bit(v)
         return v
 
 
@@ -262,7 +299,7 @@ class IgniterChannel(StrictModel):
     @field_validator("hw")
     @classmethod
     def _dio(cls, v: str) -> str:
-        dio_number(v)
+        output_bit(v)
         return v
 
 
@@ -364,10 +401,9 @@ class ChannelMap(StrictModel):
         if len(outputs) > MAX_OUTPUT_BITS:
             raise ValueError(f"more than {MAX_OUTPUT_BITS} output channels")
         for c in outputs:
-            if dio_number(c.hw) >= MAX_OUTPUT_BITS:
+            if output_bit(c.hw) >= MAX_OUTPUT_BITS:
                 raise ValueError(
-                    f"{c.tag}: sequencer outputs must be on FIO0-7/EIO0-7 "
-                    f"(DIO_STATE bits 0..15), got {c.hw}"
+                    f"{c.tag}: sequencer outputs must be on FIO0-7/EIO0-7/CIO0-3/DAC0-1, got {c.hw}"
                 )
         return self
 
@@ -376,7 +412,7 @@ class ChannelMap(StrictModel):
     def outputs(self) -> list[OutputChannel]:
         """Output channels sorted by DIO number (deterministic bit order)."""
         outs = [c for c in self.channels if isinstance(c, OutputChannel)]
-        return sorted(outs, key=lambda c: dio_number(c.hw))
+        return sorted(outs, key=lambda c: output_bit(c.hw))
 
     def inputs(self) -> list[InputChannel]:
         """Physical (hardware-scanned) input channels."""
@@ -436,10 +472,10 @@ class ChannelMap(StrictModel):
         return {c.tag for c in self.inputs()} | {c.tag for c in self.derived()}
 
     def bit_index(self, tag: str) -> int:
-        """Bit position of an output tag in the 16-bit state word."""
+        """Bit position of an output tag in the 22-bit output word."""
         for c in self.outputs():
             if c.tag == tag:
-                return dio_number(c.hw)
+                return output_bit(c.hw)
         raise KeyError(f"{tag!r} is not an output channel")
 
     def by_tag(self, tag: str) -> Channel:
@@ -462,18 +498,18 @@ class ChannelMap(StrictModel):
     def safe_word(self) -> int:
         word = 0
         for c in self.outputs():
-            word |= self.safe_level(c) << dio_number(c.hw)
+            word |= self.safe_level(c) << output_bit(c.hw)
         return word
 
     def controlled_mask(self) -> int:
         mask = 0
         for c in self.outputs():
-            mask |= 1 << dio_number(c.hw)
+            mask |= 1 << output_bit(c.hw)
         return mask
 
     def dio_inhibit(self) -> int:
-        """§5 header field: bits NOT controlled by the sequencer (16-bit)."""
-        return (~self.controlled_mask()) & 0xFFFF
+        """§5 header field: output-word bits NOT controlled by the sequencer."""
+        return (~self.controlled_mask()) & OUTPUT_WORD_MASK
 
     def igniter_channels(self) -> list[IgniterChannel]:
         return [c for c in self.channels if isinstance(c, IgniterChannel)]

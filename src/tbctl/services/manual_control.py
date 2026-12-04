@@ -5,7 +5,13 @@ from __future__ import annotations
 
 import logging
 
-from tbctl.config.models import ChannelMap, IgniterChannel, ValveChannel
+from tbctl.config.models import (
+    DAC_ON_VOLTS,
+    ChannelMap,
+    IgniterChannel,
+    ValveChannel,
+    is_dac_output,
+)
 from tbctl.hw.ljm_iface import DeviceInterface
 from tbctl.hw.registers_gen import REG_NAME, SeqState
 from tbctl.services.events import EventLog
@@ -44,6 +50,8 @@ class ManualControl:
         else:
             raise ManualControlError(f"{tag!r} is not an output channel")
         level = self._chmap.active_level(ch) if active else 1 - self._chmap.active_level(ch)
-        self._iface.write_name(ch.hw, float(level))
+        # a DAC output switches between 0 V and DAC_ON_VOLTS
+        value = level * DAC_ON_VOLTS if is_dac_output(ch.hw) else float(level)
+        self._iface.write_name(ch.hw, float(value))
         self._events.log("manual_actuation", tag=tag, state=state, hw=ch.hw, level=level)
         return {"tag": tag, "state": state, "hw": ch.hw}

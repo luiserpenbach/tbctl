@@ -211,6 +211,8 @@ _LUA_ADDR_KEYS = {
     "DIO_STATE": "d",
     "DIO_INHIBIT": "i",
     "DIO_DIRECTION": "o",
+    "DAC0": "g",
+    "DAC1": "l",
 }
 _LUA_CONST_KEYS = {
     "INTERP_VERSION": "v",
@@ -240,7 +242,7 @@ def gen_lua(spec: dict, resolved: dict[str, Register], ljm: LjmConstants) -> str
         "U.A = {",
     ]
     for logical, key in _LUA_ADDR_KEYS.items():
-        if logical in ("DIO_STATE", "DIO_INHIBIT", "DIO_DIRECTION"):
+        if logical in ("DIO_STATE", "DIO_INHIBIT", "DIO_DIRECTION", "DAC0", "DAC1"):
             reg = ljm.resolve(logical)
         else:
             reg = resolved[logical]

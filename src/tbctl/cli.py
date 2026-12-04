@@ -10,7 +10,7 @@ from pathlib import Path
 
 def cmd_validate(args: argparse.Namespace) -> int:
     from tbctl.config.loader import ConfigError, load_config_dir
-    from tbctl.config.models import dio_number
+    from tbctl.config.models import output_bit
 
     config_dir = Path(args.config_dir)
     try:
@@ -29,10 +29,10 @@ def cmd_validate(args: argparse.Namespace) -> int:
         f"   device={chmap.device.ip}  channels={len(chmap.channels)} "
         f"({len(chmap.inputs())} in / {len(chmap.outputs())} out)"
     )
-    print(f"   safe_word=0x{chmap.safe_word():04X}  dio_inhibit=0x{chmap.dio_inhibit():04X}")
+    print(f"   safe_word=0x{chmap.safe_word():06X}  dio_inhibit=0x{chmap.dio_inhibit():06X}")
     for c in chmap.outputs():
         print(
-            f"     bit {dio_number(c.hw):2d}  {c.hw:5s}  {c.tag}  ({c.kind}, fail_safe={c.fail_safe})"
+            f"     bit {output_bit(c.hw):2d}  {c.hw:5s}  {c.tag}  ({c.kind}, fail_safe={c.fail_safe})"
         )
     for name, s in bundle.sequences.items():
         print(
