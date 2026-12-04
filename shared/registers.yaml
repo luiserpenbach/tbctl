@@ -76,7 +76,10 @@ fifo:
     allocate_register: USER_RAM_FIFO0_ALLOCATE_NUM_BYTES
     bytes_in_fifo_register: USER_RAM_FIFO0_NUM_BYTES_IN_FIFO
     empty_register: USER_RAM_FIFO0_EMPTY
-    allocate_bytes: 2048   # max table: 18B header + 252*8B steps + 2B CRC = 2036 B
+    # max table: 18B header + 200*8B steps + 2B CRC = 1620 B. The host allocates
+    # the actual table size; this is the ceiling. Bench T7 (fw 1.0332, Lua
+    # loaded) refused 2036 B with SYSTEM_MEMORY_BEREFT and accepted 1800 B.
+    allocate_bytes: 1620
 
 # ---------------------------------------------------------------------------
 # Shared enums (identical numeric values in Python and Lua).
@@ -114,7 +117,7 @@ constants:
   default_hb_timeout_ms: 500
   default_igniter_guard_ms: 2000
   tick_ms: 1               # Lua LJ.IntervalConfig period
-  max_steps: 126           # per table (main and abort each); 2x126 fit the 2048 B FIFO
+  max_steps: 100           # per table (main and abort each); 2x100 = 1620 B FIFO
   min_step_spacing_ms: 2
   step_bytes: 8            # t_ms u32 + dio_word u32 (22-bit output word)
   # NOTE: header extended from the original §5 spec (10 B) by igniter_mask —

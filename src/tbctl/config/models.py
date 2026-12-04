@@ -519,7 +519,7 @@ class ChannelMap(StrictModel):
 # §4.2 sequence
 # ---------------------------------------------------------------------------
 
-MAX_STEPS = 128
+MAX_STEPS = 100  # = registers.yaml max_steps (T7 heap: 2x100 steps = 1620 B FIFO)
 MIN_STEP_SPACING_S = 0.002
 _EPS = 1e-9
 

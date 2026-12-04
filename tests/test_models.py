@@ -233,9 +233,9 @@ def test_min_spacing_2ms():
     seq([{"t": 0.0, "set": {"a.b": "open"}}, {"t": 0.002, "set": {"a.b": "close"}}])
 
 
-def test_max_128_steps():
-    steps = [{"t": i * 0.01, "set": {"a.b": "open"}} for i in range(129)]
-    with pytest.raises(ValidationError, match="exceeds max 128"):
+def test_max_100_steps():
+    steps = [{"t": i * 0.01, "set": {"a.b": "open"}} for i in range(101)]
+    with pytest.raises(ValidationError, match="exceeds max 100"):
         seq(steps)
 
 

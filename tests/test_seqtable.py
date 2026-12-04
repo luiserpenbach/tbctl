@@ -3,6 +3,7 @@
 import pytest
 
 from tbctl.crc import crc16_ccitt_false
+from tbctl.hw.registers_gen import FIFO_ALLOCATE_BYTES, MAX_STEPS
 from tbctl.seqtable import Step, StepTable, TableFormatError
 
 
@@ -62,15 +63,15 @@ def test_guard_without_mask_rejected():
 
 
 def test_too_many_steps_rejected():
-    steps = tuple(Step(i * 2, 0) for i in range(127))
+    steps = tuple(Step(i * 2, 0) for i in range(MAX_STEPS + 1))
     with pytest.raises(TableFormatError, match="exceeds"):
         StepTable(0, 0, 0, 0, steps=steps)
 
 
 def test_max_size_fits_fifo():
-    steps = tuple(Step(i * 2, 0x3FFFFF) for i in range(126))
+    steps = tuple(Step(i * 2, 0x3FFFFF) for i in range(MAX_STEPS))
     t = StepTable(0, 0, 0, 0, steps=steps, abort=steps)
-    assert len(t.pack()) <= 2048  # FIFO allocation
+    assert len(t.pack()) <= FIFO_ALLOCATE_BYTES
 
 
 def test_22_bit_words_roundtrip():

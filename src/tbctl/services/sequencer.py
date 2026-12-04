@@ -130,18 +130,19 @@ class SequencerService:
         def _upload() -> None:
             if self.state() != SeqState.IDLE:
                 self._write("CMD", Cmd.RESET)
-            # Allocate FIFO for the upload only; Lua frees it after PARSE so the
-            # T7 shared heap can hold the stream buffer alongside the sequencer.
-            from tbctl.hw.registers_gen import FIFO_ALLOCATE_BYTES
-
-            self._iface.write_name(REG_NAME["FIFO_ALLOCATE"], float(FIFO_ALLOCATE_BYTES))
-            self._iface.write_name_array(REG_NAME["FIFO_DATA"], compiled.table.to_u16_words())
+            # Allocate FIFO for the upload only, and only as much as this table
+            # needs: the T7 shared heap also holds Lua and the stream buffer
+            # (a fixed 2 KiB request failed with SYSTEM_MEMORY_BEREFT on the
+            # bench). Lua frees it after the parse.
+            words = compiled.table.to_u16_words()
+            self._iface.write_name(REG_NAME["FIFO_ALLOCATE"], float(len(words) * 2))
+            self._iface.write_name_array(REG_NAME["FIFO_DATA"], words)
 
         await asyncio.to_thread(_upload)
         # RESET (if sent) is consumed on the next tick; wait for IDLE then LOAD
         await self._await_state(SeqState.IDLE)
         await asyncio.to_thread(self._write, "CMD", Cmd.LOAD)
-        # full 128+128 tables take the T7 ~a second to stream-parse + CRC
+        # full 100+100 tables take the T7 well under a second to parse + CRC
         st = await self._await_state(SeqState.LOADED, SeqState.FAULT, timeout_s=10.0)
         if st == SeqState.FAULT:
             self._events.log("seq_load_failed", sequence=name, error=self.error().name)
