@@ -150,8 +150,15 @@ node host ROCK 4C+ over Ethernet, valve power off, `tools/run_timing_report.py
   starves the T7 so `eStreamRead` fails (LJME_NO_RESPONSE_BYTES_RECEIVED) and
   the node restarts the stream: a 4.6 s data gap at every LOAD (seen on
   Ethernet). Harmless before ARM, but it hides the pre-fire data and resets
-  the stream. Fix idea: parse the table in chunks across ticks (yield), or
-  load with the stream paused and say so in the UI.
+  the stream. Tried parsing the table in slices across loop passes
+  (58c4f5e): the larger script left too little T7 heap and the node's
+  stream start failed (STREAM_NEED_AT_LEAST_ONE_CHN), so it was reverted.
+  Next idea, host side: pause the stream around LOAD (a short, logged gap
+  instead of a ~5 s failure + restart).
+- **Heap limit:** a 2036 B FIFO request (2x126 steps) failed with
+  SYSTEM_MEMORY_BEREFT, 1800 B worked. max_steps is now 100 per table
+  (1620 B) and the node allocates only the table's size. A full 100+100
+  table loads in 1.1 s.
 - Still open: the soak, a logic analyser for the official sign-off.
 
 - [ ] Test 1, step timing: the full 100-step `timing_test`, every edge within

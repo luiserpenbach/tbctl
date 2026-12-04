@@ -159,18 +159,6 @@ local function cmd(c)
   step(1)
 end
 
--- LOAD is parsed in slices over several loop passes (state stays IDLE
--- meanwhile): issue the command, then step until the parse has finished.
-local load_passes = 0
-local function load_cmd()
-  cmd(C.CMD_LOAD)
-  load_passes = 1
-  while getreg(C.ADDR_STATE) == C.ST_IDLE and load_passes < 1000 do
-    step(1)
-    load_passes = load_passes + 1
-  end
-end
-
 local checks = 0
 local function check(cond, msg)
   checks = checks + 1
@@ -221,7 +209,7 @@ local table_bytes = concat(body, u16le(crc))
 
 -- LOAD
 push_fifo_bytes(table_bytes)
-load_cmd()
+cmd(C.CMD_LOAD)
 check(getreg(C.ADDR_STATE) == C.ST_LOADED, "LOAD -> LOADED")
 check(getreg(C.ADDR_CRC16) == crc, "CRC echoed")
 
@@ -250,7 +238,7 @@ check(getreg(C.ADDR_STATE) == C.ST_IDLE, "RESET -> IDLE")
 fifo_head, fifo_tail = 1, 0
 local bad = concat(body, u16le(crc ~ 1))
 push_fifo_bytes(bad)
-load_cmd()
+cmd(C.CMD_LOAD)
 check(getreg(C.ADDR_STATE) == C.ST_FAULT, "bad CRC -> FAULT")
 check(getreg(C.ADDR_ERROR_CODE) == C.ERR_BAD_TABLE, "ERR_BAD_TABLE")
 cmd(C.CMD_RESET)
@@ -281,7 +269,7 @@ local function load_table(t)
   local bytes, c = build_table(t)
   push_fifo_bytes(bytes)
   setreg(C.ADDR_FIFO_ALLOCATE, C.ALLOCATE_BYTES)
-  load_cmd()
+  cmd(C.CMD_LOAD)
   return c
 end
 
@@ -424,7 +412,7 @@ fifo_head, fifo_tail = 1, 0
 local tb = build_table(STD)
 table.remove(tb) -- drop final byte
 push_fifo_bytes(tb)
-load_cmd()
+cmd(C.CMD_LOAD)
 check(getreg(C.ADDR_STATE) == C.ST_FAULT, "truncated upload -> FAULT")
 check(getreg(C.ADDR_ERROR_CODE) == C.ERR_BAD_TABLE, "truncated error code")
 cmd(C.CMD_RESET)
@@ -439,10 +427,6 @@ big_steps[NMAX] = { (NMAX - 1) * 2, SAFE } -- end safe
 load_table({ steps = big_steps, abort = big_abort, guard = 2000, mask = 0x0040 })
 check(getreg(C.ADDR_STATE) == C.ST_LOADED, "max-size step table LOADs (streaming parse)")
 check(getreg(C.ADDR_STEP_COUNT) == NMAX * 256 + NMAX, "full-capacity step count")
--- sliced parse: 2 steps per loop pass, so the 2x126-step table spans ~127
--- passes (the T7 serves the stream in between); not one blocking call
-check(load_passes >= NMAX and load_passes <= NMAX + 5,
-  "max-size LOAD parsed in slices (" .. load_passes .. " passes)")
 check(#build_table({ steps = big_steps, abort = big_abort }) <= C.ALLOCATE_BYTES,
   "max-size table fits the FIFO allocation")
 do_arm(500)
