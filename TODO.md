@@ -141,7 +141,18 @@ node host ROCK 4C+ over Ethernet, valve power off, `tools/run_timing_report.py
   measurable from the host).
 - Test 4: all 20 configs-hopper outputs (FIO/EIO/CIO + DAC0/DAC1) driven
   non-safe (0x3FFCFF), Lua killed → 0x000000 after the watchdog. PASS.
-- Still open: Test 5, the soak, a logic analyser for the official sign-off.
+- Test 5 (2026-12-04, T7 on its own USB supply): `bench_check` loaded and
+  ARMED via the node, T7 power pulled ~5 s. sequencer.lua came back from flash
+  in IDLE (not ARMED), the node reconnected (6.9 s gap) and restored the
+  fail-safe outputs by itself (`T7 outputs were reset … restoring`); no
+  output reads open. Boot glitches on the outputs need a logic analyser.
+- **New finding:** LOAD stalls the data stream. The ~0.6 s Lua table parse
+  starves the T7 so `eStreamRead` fails (LJME_NO_RESPONSE_BYTES_RECEIVED) and
+  the node restarts the stream: a 4.6 s data gap at every LOAD (seen on
+  Ethernet). Harmless before ARM, but it hides the pre-fire data and resets
+  the stream. Fix idea: parse the table in chunks across ticks (yield), or
+  load with the stream paused and say so in the UI.
+- Still open: the soak, a logic analyser for the official sign-off.
 
 - [ ] Test 1, step timing: the full 100-step `timing_test`, every edge within
       3 ms. It **FAILED** last time (Lua out of memory, only 8/100 steps ran).
