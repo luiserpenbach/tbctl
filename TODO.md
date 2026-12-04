@@ -208,6 +208,13 @@ node host ROCK 4C+ over Ethernet, valve power off, `tools/run_timing_report.py
       trial (20.8 ms); ABORTING seen 12.4 ms median incl. a ~4 ms register
       peek (USB: 4.8 / 8.8 ms). Still open on Ethernet: the cable-pull
       stream restart (and Test 3, heartbeat-loss abort).
+- [ ] **LOAD stream gap (host side), later:** every LOAD costs a ~5 s data gap
+      (see the 2026-12-04 run above). Until fixed, operators LOAD the
+      sequence *before* starting the recording (decided 2026-12-04). Fix: the
+      node pauses the stream around LOAD and restarts it right after (a
+      short, logged `stream_paused` gap instead of a timeout + restart), in
+      `services/sequencer.py` / `services/acquisition.py`. Verify on the T7:
+      LOAD with the stream running, no `stream restarted` warning, gap < 1.5 s.
 - [ ] Fill in the sign-off table.
 
 ## 4. Sensor and actuator checkout
