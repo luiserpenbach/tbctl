@@ -33,7 +33,7 @@ rate_groups:
 channels:
 
   # ---- SEN-A an Mux80 X3 ----
-  - {tag: sen_a.v01, name: SEN-A V01, hw: AIN60, kind: analog_in, unit: V, range: 10.0}
+  - {tag: sen_a.v01, name: SEN-A V01, hw: AIN60, kind: analog_in, unit: BARG, range: 10.0}  # unit set in the dashboard 2026-12-05; still raw volts (no cal)
   - {tag: sen_a.v02, name: SEN-A V02, hw: AIN58, kind: analog_in, unit: V, range: 10.0}
   - {tag: sen_a.v03, name: SEN-A V03, hw: AIN56, kind: analog_in, unit: V, range: 10.0}
   - {tag: sen_a.v04, name: SEN-A V04, hw: AIN54, kind: analog_in, unit: V, range: 10.0}

@@ -37,7 +37,7 @@ elements:
   - {id: ig_pt_51, type: sensor, channel: sen_b.i01, x: 0.9394, y: 0.4862, decimals: 2}  # IG-PT-51
   - {id: lp_pt_11, type: sensor, channel: sen_b.i02, x: 0.3180, y: 0.7313, decimals: 2}  # LP-PT-11
   - {id: ox_fm_11, type: sensor, channel: sen_a.v03, x: 0.5873, y: 0.8006, decimals: 2}  # OX-FM-11
-  - {id: ox_pt_11, type: sensor, channel: sen_b.i03, x: 0.2418, y: 0.2347, decimals: 2}  # OX-PT-11
+  - {id: ox_pt_11, type: sensor, channel: sen_b.i03, x: 0.2303, y: 0.232, decimals: 2}  # OX-PT-11
   - {id: ox_pt_12, type: sensor, channel: sen_b.i04, x: 0.3475, y: 0.2160, decimals: 2}  # OX-PT-12
   - {id: ox_pt_13, type: sensor, channel: sen_b.i05, x: 0.6066, y: 0.7803, decimals: 2}  # OX-PT-13
   - {id: ox_pt_41, type: sensor, channel: sen_a.v04, x: 0.7565, y: 0.7803, decimals: 2}  # OX-PT-41

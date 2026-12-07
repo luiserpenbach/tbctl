@@ -1,0 +1,64 @@
+name: OVERVIEW
+grid:
+  cols: 12
+  row_height_px: 40
+panels:
+- id: p1
+  type: timeseries
+  x: 0
+  y: 0
+  w: 8
+  h: 13
+  channels:
+  - sen_a.v01
+  - sen_a.v02
+  - sen_a.v03
+  - sen_a.v04
+  - sen_a.v05
+  - sen_a.v06
+  - sen_a.v07
+  - sen_a.v08
+  - sen_a.v09
+  - sen_a.v10
+  - sen_a.v11
+  - sen_a.v12
+  - sen_a.v13
+  - sen_a.v14
+  - sen_a.v15
+  - sen_a.i01
+  - sen_a.i02
+  - sen_a.i03
+  - sen_a.i04
+  - sen_a.i05
+  - sen_a.hk2
+  - sen_b.v01
+  - sen_b.v02
+  - sen_b.v03
+  - sen_b.v04
+  - sen_b.v05
+  - sen_b.v06
+  - sen_b.v07
+  - sen_b.v08
+  - sen_b.v09
+  - sen_b.v10
+  - sen_b.v11
+  - sen_b.v12
+  - sen_b.v13
+  - sen_b.v14
+  - sen_b.v15
+  - sen_b.i01
+  - sen_b.i02
+  - sen_b.i03
+  - sen_b.i04
+  - sen_b.i05
+  - sen_b.hk2
+  y_axis:
+    mode: auto
+    min: null
+    max: null
+    log: false
+    label: null
+  pid: null
+  title: null
+  window_s: null
+  show_legend: true
