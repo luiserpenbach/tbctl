@@ -1,0 +1,22 @@
+name: Autosequence-Mode
+grid:
+  cols: 12
+  row_height_px: 40
+panels:
+- id: p1
+  type: sequence_panel
+  x: 0
+  y: 0
+  w: 5
+  h: 11
+  channels: []
+  y_axis:
+    mode: auto
+    min: null
+    max: null
+    log: false
+    label: null
+  pid: null
+  title: null
+  window_s: null
+  show_legend: true

@@ -16,10 +16,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from tbctl.config.models import (
+    OUTPUT_WORD_MASK,
     ChannelMap,
     Sequence,
     cross_validate_sequence,
-    dio_number,
+    output_bit,
 )
 from tbctl.hw.registers_gen import MIN_STEP_SPACING_MS
 from tbctl.seqtable import Step, StepTable
@@ -78,11 +79,11 @@ def _expand(
         prev_t_ms = t_ms
         for tag, value in step.set.items():
             ch = chmap.by_tag(tag)
-            bit = dio_number(ch.hw)
+            bit = output_bit(ch.hw)
             active = value in ("open", "on")
             level = chmap.active_level(ch) if active else 1 - chmap.active_level(ch)
             word = (word | (1 << bit)) if level else (word & ~(1 << bit))
-        out.append(Step(t_ms, word & 0xFFFF))
+        out.append(Step(t_ms, word & OUTPUT_WORD_MASK))
     return out
 
 
@@ -125,18 +126,18 @@ def compile_sequence(seq: Sequence, chmap: ChannelMap) -> CompiledSequence:
     if main and main[-1].dio_word != safe_word:
         if seq.allow_unsafe_end:
             warnings.append(
-                f"sequence ends at 0x{main[-1].dio_word:04X}, not safe_word "
-                f"0x{safe_word:04X} (allow_unsafe_end set)"
+                f"sequence ends at 0x{main[-1].dio_word:06X}, not safe_word "
+                f"0x{safe_word:06X} (allow_unsafe_end set)"
             )
         else:
             errors.append(
-                f"final step word 0x{main[-1].dio_word:04X} != safe_word 0x{safe_word:04X} "
+                f"final step word 0x{main[-1].dio_word:06X} != safe_word 0x{safe_word:06X} "
                 "(set allow_unsafe_end: true to override)"
             )
     if abort and abort[-1].dio_word != safe_word:
         errors.append(
-            f"abort table ends at 0x{abort[-1].dio_word:04X}, must equal safe_word "
-            f"0x{safe_word:04X}"
+            f"abort table ends at 0x{abort[-1].dio_word:06X}, must equal safe_word "
+            f"0x{safe_word:06X}"
         )
 
     # igniter guard (D9)
@@ -144,7 +145,7 @@ def compile_sequence(seq: Sequence, chmap: ChannelMap) -> CompiledSequence:
     igniter_mask = 0
     igniter_guard_ms = 0
     for sc in igniters:
-        igniter_mask |= 1 << dio_number(sc.hw)
+        igniter_mask |= 1 << output_bit(sc.hw)
     if igniter_mask:
         igniter_guard_ms = min(sc.max_on_ms for sc in igniters)
         for what, steps, end in (("steps", main, duration_ms), ("abort", abort, abort_duration_ms)):

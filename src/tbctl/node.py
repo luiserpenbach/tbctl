@@ -149,6 +149,26 @@ def build_context(
                 INTERP_VERSION,
             )
             events.log("lua_not_running", interp_version=v, expected=INTERP_VERSION)
+            return
+        if sim:
+            return
+        # A T7 that power-cycled (e.g. moved to another supply) boots with every
+        # DIO an input: the pull-ups read "open" and nothing drives the valve
+        # inputs. Put the outputs back to the fail-safe image, only while IDLE.
+        from tbctl.hw.registers_gen import SeqState
+        from tbctl.hw.watchdog import restore_safe_outputs_after_reset
+
+        try:
+            if await asyncio.to_thread(sequencer.state) != SeqState.IDLE:
+                return
+            restored = await asyncio.to_thread(
+                restore_safe_outputs_after_reset, iface, ctx.bundle.channels.model
+            )
+        except Exception as e:
+            log.error("restoring fail-safe outputs after stream restart failed: %s", e)
+            return
+        if restored:
+            events.log("outputs_restored", reason="device_reset")
 
     acq.add_restart_hook(_on_stream_restart)
     return ctx
@@ -171,10 +191,18 @@ def build_app(ctx: NodeContext) -> FastAPI:
         if not ctx.sim:
             # real T7: verify the deployed interpreter and arm the hardware
             # watchdog (safety layer 2) before anything else touches DIO
-            from tbctl.hw.watchdog import configure_watchdog
+            from tbctl.hw.registers_gen import SeqState
+            from tbctl.hw.watchdog import apply_safe_outputs, configure_watchdog
 
             await asyncio.to_thread(ctx.sequencer.check_interp_version)
             await asyncio.to_thread(configure_watchdog, ctx.iface, ctx.bundle.channels.model)
+            # defined output state: never-used lines would otherwise float as
+            # inputs (pull-up reads "open"). Only while nothing is loaded.
+            seq_state = await asyncio.to_thread(ctx.sequencer.state)
+            if seq_state == SeqState.IDLE:
+                await asyncio.to_thread(apply_safe_outputs, ctx.iface, ctx.bundle.channels.model)
+            else:
+                log.warning("sequencer %s at start: outputs left as they are", seq_state.name)
         await ctx.acq.start()
         hub.start()
         log.info(

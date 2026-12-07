@@ -1,0 +1,58 @@
+# HS-HF-ATB-01 - Engine hotfire, heat sink chamber (ATB). SIMULATOR ONLY.
+#
+# DO NOT LOAD ON THE REAL BENCH. This is a test version for the simulator:
+#  - Channel bindings are PLACEHOLDERS from configs-hopper/pid/hopper_atb.yaml
+#    (P&ID tags in alphabetical order onto valve.v01..). They are not the
+#    real wiring. GLOWPLUG and FU-AV-11 (not in the P&ID) are placeholders too.
+#  - Operator confirmations (procedure steps 2/4/6/8) are not supported by
+#    tbctl (feature request in Notion). Sequences are full-state and start
+#    from safe_word, so valves opened by hand before FIRE would be closed by
+#    the first step. Pressurisation and isolation are therefore part of the
+#    sequence, with 1 s gaps where the procedure has a confirmation.
+#  - Redlines ATB-DEFAULT / ATB-IGN-01 are left out (time-windowed redlines
+#    are not supported; feature request in Notion). Without ATB-IGN-01 the
+#    main valves open even if the igniter does not light.
+#  - The ignition check needs IG-PT-51 in bar; sensors are raw V/mA today.
+#
+# Placeholder mapping:
+#   FU-AV-12 valve.v01   FU-AV-41 valve.v02   FU-AV-51 valve.v03
+#   OX-AV-12 valve.v07   OX-AV-41 valve.v08   OX-AV-51 valve.v09
+#   PS-AV-11 valve.v13   PS-AV-12 valve.v14   PU-AV-41 valve.v16
+#   PU-AV-51 valve.v17   FU-AV-11 valve.v18   GLOWPLUG valve.v19
+#
+# Timing: procedure t=0 (FU-AV-51 open, igniter ignition) is sequence t=6.125 s.
+# The trailing comment on each step is the procedure time in ms.
+name: HS-HF-ATB-01
+description: Engine hotfire heat sink chamber (ATB), SIM ONLY, placeholder channels, no redlines
+test_type: engine
+max_duration_s: 30.0
+# Ends with the ethanol vent (FU-AV-11) open and the N2O tank pressurised as
+# specified. With the placeholder channel (fail_safe: closed) an open vent is
+# not the safe word, hence allow_unsafe_end. Revisit with the real channel.
+allow_unsafe_end: true
+steps:
+  # preparation (confirmations replaced by 1 s gaps)
+  - {t: 0.000, set: {valve.v18: close}}                        # FU-AV-11 zu (Ethanol-Vent)
+  - {t: 1.000, set: {valve.v13: open}}                         # PS-AV-11 auf (N2O-Bedrueckung)
+  - {t: 2.000, set: {valve.v14: open}}                         # PS-AV-12 auf (Ethanol-Bedrueckung)
+  - {t: 3.000, set: {valve.v07: open, valve.v01: open}}        # OX-AV-12 + FU-AV-12 auf (Isolation)
+  # igniter
+  - {t: 4.000, set: {valve.v19: open}}                         # -2125 GLOWPLUG an
+  - {t: 6.000, set: {valve.v09: open}}                         # -125  OX-AV-51 auf (Igniter Ox-Lead)
+  - {t: 6.125, set: {valve.v03: open}}                         # 0     FU-AV-51 auf, Zuendung
+  # main stage
+  - {t: 6.625, set: {valve.v08: open}}                         # 500   OX-AV-41 auf (Main Ox)
+  - {t: 6.675, set: {valve.v02: open}}                         # 550   FU-AV-41 auf (Main Fuel)
+  # shutdown
+  - {t: 7.665, set: {valve.v03: close, valve.v09: close, valve.v19: close}}  # 1540 Igniter aus
+  - {t: 7.675, set: {valve.v08: close}}                        # 1550  OX-AV-41 zu
+  - {t: 7.725, set: {valve.v02: close, valve.v16: open, valve.v17: open,
+                     valve.v13: close, valve.v14: close, valve.v18: open}}  # 1600 Main Fuel zu, Purge, Bedrueckung zu, Vent auf
+  - {t: 27.725, set: {valve.v16: close, valve.v17: close, valve.v07: close, valve.v01: close}}  # 21600 Purge + Isolation zu
+abort:
+  # everything closed at once (full-state word), then N2 purge of engine and igniter
+  - {t: 0.000, set: {valve.v19: close, valve.v03: close, valve.v09: close, valve.v08: close,
+                     valve.v02: close, valve.v13: close, valve.v14: close, valve.v07: close,
+                     valve.v01: close, valve.v18: close}}
+  - {t: 0.050, set: {valve.v16: open, valve.v17: open}}
+  - {t: 20.050, set: {valve.v16: close, valve.v17: close}}

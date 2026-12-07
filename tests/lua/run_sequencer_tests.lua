@@ -29,6 +29,8 @@ local AKEY = {
   d = "ADDR_DIO_STATE",
   i = "ADDR_DIO_INHIBIT",
   o = "ADDR_DIO_DIRECTION",
+  g = "ADDR_DAC0",
+  l = "ADDR_DAC1",
 }
 local KKEY = {
   v = "INTERP_VERSION",
@@ -80,6 +82,7 @@ local fifo = {}          -- queue of u16 words
 local fifo_head = 1
 local fifo_tail = 0
 local dio_writes = {}    -- {tick, value} log of DIO_STATE writes
+local dac_writes = {}    -- {tick, addr, value} log of DAC0/DAC1 writes
 local now_tick = 0
 
 local function fifo_bytes()
@@ -102,6 +105,8 @@ MB = {
     regs[addr] = val
     if addr == C.ADDR_DIO_STATE then
       dio_writes[#dio_writes + 1] = { tick = now_tick, value = val }
+    elseif addr == C.ADDR_DAC0 or addr == C.ADDR_DAC1 then
+      dac_writes[#dac_writes + 1] = { tick = now_tick, addr = addr, value = val }
     end
   end,
 }
@@ -168,6 +173,8 @@ check(getreg(C.ADDR_INTERP_VERSION) == C.INTERP_VERSION, "interp_version publish
 check(getreg(C.ADDR_STATE) == C.ST_IDLE, "starts IDLE")
 
 -- Build a minimal valid table: 2 steps, 0 abort, igniter_guard=0
+-- Wire format (interp 2): header n u16, n_abort u16, inhibit u32, safe u32,
+-- guard u16, mask u32; steps t u32 + word u32 (22-bit output word).
 local function u16le(n)
   return { n % 256, math.floor(n / 256) % 256 }
 end
@@ -190,11 +197,11 @@ end
 
 local inhibit, safe = 0x0000, 0x0000
 local header = concat(
-  u16le(2), u16le(0), u16le(inhibit), u16le(safe), u16le(0), u16le(0)
+  u16le(2), u16le(0), u32le(inhibit), u32le(safe), u16le(0), u32le(0)
 )
 local steps = concat(
-  concat(u32le(10), u16le(0x0001)),
-  concat(u32le(20), u16le(0x0003))
+  concat(u32le(10), u32le(0x0001)),
+  concat(u32le(20), u32le(0x0003))
 )
 local body = concat(header, steps)
 local crc = crcmod.crc16(body, #body)
@@ -246,12 +253,12 @@ local function build_table(t)
   -- t = {steps={{t,w},...}, abort={{t,w},...}, inhibit, safe, guard, mask}
   local hdr = concat(
     u16le(#t.steps), u16le(#t.abort),
-    u16le(t.inhibit or 0xFF80), u16le(t.safe or SAFE),
-    u16le(t.guard or 0), u16le(t.mask or 0)
+    u32le(t.inhibit or 0x3FFF80), u32le(t.safe or SAFE),
+    u16le(t.guard or 0), u32le(t.mask or 0)
   )
   local rows = {}
-  for _, s in ipairs(t.steps) do rows = concat(rows, u32le(s[1]), u16le(s[2])) end
-  for _, s in ipairs(t.abort) do rows = concat(rows, u32le(s[1]), u16le(s[2])) end
+  for _, s in ipairs(t.steps) do rows = concat(rows, u32le(s[1]), u32le(s[2])) end
+  for _, s in ipairs(t.abort) do rows = concat(rows, u32le(s[1]), u32le(s[2])) end
   local payload = concat(hdr, rows)
   local c = crcmod.crc16(payload, #payload)
   return concat(payload, u16le(c)), c
@@ -410,20 +417,98 @@ check(getreg(C.ADDR_STATE) == C.ST_FAULT, "truncated upload -> FAULT")
 check(getreg(C.ADDR_ERROR_CODE) == C.ERR_BAD_TABLE, "truncated error code")
 cmd(C.CMD_RESET)
 
--- full §5 capacity: 128 main + 128 abort steps must LOAD and run (the old
+-- full §5 capacity: MAX_STEPS main + abort steps must LOAD and run (the old
 -- byte-buffer parse OOMed the real T7 at 100 steps; streaming parse must not)
+local NMAX = C.MAX_STEPS
 local big_steps, big_abort = {}, {}
-for i = 1, 128 do big_steps[i] = { (i - 1) * 2, (i % 2 == 0) and SAFE or 0x0001 } end
-for i = 1, 128 do big_abort[i] = { (i - 1) * 2, SAFE } end
-big_steps[128] = { 127 * 2, SAFE } -- end safe
+for i = 1, NMAX do big_steps[i] = { (i - 1) * 2, (i % 2 == 0) and SAFE or 0x0001 } end
+for i = 1, NMAX do big_abort[i] = { (i - 1) * 2, SAFE } end
+big_steps[NMAX] = { (NMAX - 1) * 2, SAFE } -- end safe
 load_table({ steps = big_steps, abort = big_abort, guard = 2000, mask = 0x0040 })
-check(getreg(C.ADDR_STATE) == C.ST_LOADED, "128+128 step table LOADs (streaming parse)")
-check(getreg(C.ADDR_STEP_COUNT) == 128 * 256 + 128, "full-capacity step count")
+check(getreg(C.ADDR_STATE) == C.ST_LOADED, "max-size step table LOADs (streaming parse)")
+check(getreg(C.ADDR_STEP_COUNT) == NMAX * 256 + NMAX, "full-capacity step count")
+check(#build_table({ steps = big_steps, abort = big_abort }) <= C.ALLOCATE_BYTES,
+  "max-size table fits the FIFO allocation")
 do_arm(500)
 cmd(C.CMD_FIRE)
 for i = 1, 30 do step(10); beat() end
 check(getreg(C.ADDR_STATE) == C.ST_DONE, "full-capacity table runs to DONE")
 check(dio_writes[#dio_writes].value == SAFE, "full-capacity table ends safe")
+cmd(C.CMD_RESET)
+
+-- ---------------------------------------------------------------------------
+-- interp 2: CIO (bits 16-19) and DAC0/DAC1 (bits 20/21) outputs
+-- ---------------------------------------------------------------------------
+-- controlled: FIO0, CIO1 (bit 17), DAC0 (bit 20), DAC1 (bit 21)
+local CTRL = 0x000001 + 0x020000 + 0x100000 + 0x200000
+local INH = 0x3FFFFF - CTRL
+local DSAFE = 0x200000 -- DAC1 sits at 5 V when safe (e.g. a fail-open valve)
+local dac_from = #dac_writes + 1
+local dio_from = #dio_writes + 1
+load_table({
+  steps = { { 0, DSAFE + 0x020001 }, { 10, DSAFE + 0x100000 }, { 20, DSAFE } },
+  abort = { { 0, DSAFE } },
+  inhibit = INH, safe = DSAFE,
+})
+check(getreg(C.ADDR_STATE) == C.ST_LOADED, "CIO/DAC table LOADs")
+check(getreg(C.ADDR_DIO_INHIBIT) == (INH % 1048576) + 7340032,
+  "DIO_INHIBIT = DIO part of inhibit + MIO always inhibited")
+check(getreg(C.ADDR_DIO_DIRECTION) == 0x020001, "only controlled DIO lines become outputs")
+do_arm(500)
+cmd(C.CMD_FIRE)
+for i = 1, 30 do step(1) end
+beat()
+check(getreg(C.ADDR_STATE) == C.ST_DONE, "CIO/DAC run completes")
+local function dac_at(addr)
+  local seen = {}
+  for k = dac_from, #dac_writes do
+    if dac_writes[k].addr == addr then seen[#seen + 1] = dac_writes[k].value end
+  end
+  return seen
+end
+local d0, d1 = dac_at(C.ADDR_DAC0), dac_at(C.ADDR_DAC1)
+check(#d0 >= 3 and d0[#d0] == 0, "DAC0 written and ends at 0 V")
+local d0_on = false
+for _, v in ipairs(d0) do if v == 5 then d0_on = true end end
+check(d0_on, "DAC0 switched to 5 V by bit 20")
+check(#d1 >= 1 and d1[#d1] == 5, "DAC1 held at 5 V (safe word bit 21)")
+local cio_seen, mio_leak = false, false
+for k = dio_from, #dio_writes do
+  local v = dio_writes[k].value
+  if v == 0x020001 then cio_seen = true end
+  if v >= 1048576 then mio_leak = true end
+end
+check(cio_seen, "CIO1 (bit 17) written via DIO_STATE")
+check(not mio_leak, "DAC bits never reach DIO_STATE (MIO untouched)")
+cmd(C.CMD_RESET)
+
+-- DACs not controlled (inhibited) -> never written
+dac_from = #dac_writes + 1
+load_table(STD)
+do_arm(500)
+cmd(C.CMD_FIRE)
+step(200)
+check(#dac_writes == dac_from - 1, "inhibited DACs are never written")
+cmd(C.CMD_RESET)
+
+-- word above 22 bits -> FAULT
+load_table({ steps = { { 0, 0x400000 } }, abort = { { 0, SAFE } } })
+check(getreg(C.ADDR_STATE) == C.ST_FAULT, "word >= 2^22 rejected -> FAULT")
+cmd(C.CMD_RESET)
+
+-- igniter on a DAC line: guard forces only that bit off
+load_table({
+  steps = { { 0, 0x100000 }, { 5000, SAFE } },
+  abort = { { 0, SAFE } },
+  inhibit = 0x3FFFFF - 0x100000, guard = 50, mask = 0x100000,
+})
+dac_from = #dac_writes + 1
+do_arm(500)
+cmd(C.CMD_FIRE)
+for i = 1, 80 do step(1) end
+check(getreg(C.ADDR_ERROR_CODE) == C.ERR_IGNITER_GUARD, "DAC igniter guard trips")
+local d0g = dac_at(C.ADDR_DAC0)
+check(d0g[#d0g] == 0, "DAC igniter forced to 0 V")
 cmd(C.CMD_RESET)
 
 print(string.format("lua sequencer: %d/%d checks OK (real sequencer.lua executed)", checks, checks))

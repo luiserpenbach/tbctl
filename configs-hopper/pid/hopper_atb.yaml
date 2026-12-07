@@ -1,0 +1,57 @@
+# HOPPER ATB P&ID V1.2 (Aldenhoven test bench, E2 feed system CFG-01).
+# Background converted from the Claude design artifact "HOPPER ATB P&ID V1.2".
+#
+# PLACEHOLDER CHANNEL BINDINGS: the P&ID tag -> channel mapping below is
+# made up (valves and sensors in alphabetical order onto valve.v01.. and
+# sen_a/sen_b). It does NOT reflect the real wiring. Replace each channel
+# with the real one (P&ID editor or by hand) before trusting this view.
+name: hopper_atb
+background: hopper_atb.svg
+elements:
+  # actuated / solenoid valves (bowtie overlay sits on the drawn valve)
+  - {id: fu_av_12, type: valve, channel: valve.v01, x: 0.4667, y: 0.3858, size: 0.014}  # FU-AV-12
+  - {id: fu_av_41, type: valve, channel: valve.v02, x: 0.6893, y: 0.2044, size: 0.014}  # FU-AV-41
+  - {id: fu_av_51, type: valve, channel: valve.v03, x: 0.7537, y: 0.3678, size: 0.014}  # FU-AV-51
+  - {id: fu_sv_11, type: valve, channel: valve.v04, x: 0.4422, y: 0.1355, size: 0.014, rotation: 90}  # FU-SV-11
+  - {id: lp_sv_11, type: valve, channel: valve.v05, x: 0.3236, y: 0.7302, size: 0.014, rotation: 90}  # LP-SV-11
+  - {id: ox_av_11, type: valve, channel: valve.v06, x: 0.2106, y: 0.1761, size: 0.014}  # OX-AV-11
+  - {id: ox_av_12, type: valve, channel: valve.v07, x: 0.3070, y: 0.3895, size: 0.014}  # OX-AV-12
+  - {id: ox_av_41, type: valve, channel: valve.v08, x: 0.6893, y: 0.7926, size: 0.014}  # OX-AV-41
+  - {id: ox_av_51, type: valve, channel: valve.v09, x: 0.7537, y: 0.6292, size: 0.014}  # OX-AV-51
+  - {id: ox_sv_01, type: valve, channel: valve.v10, x: 0.1380, y: 0.2389, size: 0.014, rotation: 90}  # OX-SV-01
+  - {id: ox_sv_11, type: valve, channel: valve.v11, x: 0.2676, y: 0.1761, size: 0.014, rotation: 90}  # OX-SV-11
+  - {id: pn_sv_11, type: valve, channel: valve.v12, x: 0.4082, y: 0.8249, size: 0.014, rotation: 90}  # PN-SV-11
+  - {id: ps_av_11, type: valve, channel: valve.v13, x: 0.3456, y: 0.5475, size: 0.014}  # PS-AV-11
+  - {id: ps_av_12, type: valve, channel: valve.v14, x: 0.3860, y: 0.5475, size: 0.014}  # PS-AV-12
+  - {id: ps_sv_11, type: valve, channel: valve.v15, x: 0.3235, y: 0.6575, size: 0.014}  # PS-SV-11
+  - {id: pu_av_41, type: valve, channel: valve.v16, x: 0.7086, y: 0.4985, size: 0.014}  # PU-AV-41
+  - {id: pu_av_51, type: valve, channel: valve.v17, x: 0.7086, y: 0.5541, size: 0.014}  # PU-AV-51
+  # sensors (value box just right of the drawn symbol)
+  - {id: fu_fm_11, type: sensor, channel: sen_a.v01, x: 0.5928, y: 0.2124, decimals: 2}  # FU-FM-11
+  - {id: fu_pt_11, type: sensor, channel: sen_a.i01, x: 0.4412, y: 0.5352, decimals: 2}  # FU-PT-11
+  - {id: fu_pt_41, type: sensor, channel: sen_a.i02, x: 0.7565, y: 0.1921, decimals: 2}  # FU-PT-41
+  - {id: fu_pt_43, type: sensor, channel: sen_a.i03, x: 0.8089, y: 0.1921, decimals: 2}  # FU-PT-43
+  - {id: fu_pt_44, type: sensor, channel: sen_a.i04, x: 0.8658, y: 0.1921, decimals: 2}  # FU-PT-44
+  - {id: fu_pt_51, type: sensor, channel: sen_a.i05, x: 0.8291, y: 0.3555, decimals: 2}  # FU-PT-51
+  - {id: fu_tc_44, type: sensor, channel: sen_a.v02, x: 0.8916, y: 0.1921, decimals: 2}  # FU-TC-44
+  - {id: ig_pt_51, type: sensor, channel: sen_b.i01, x: 0.9394, y: 0.4862, decimals: 2}  # IG-PT-51
+  - {id: lp_pt_11, type: sensor, channel: sen_b.i02, x: 0.3180, y: 0.7313, decimals: 2}  # LP-PT-11
+  - {id: ox_fm_11, type: sensor, channel: sen_a.v03, x: 0.5873, y: 0.8006, decimals: 2}  # OX-FM-11
+  - {id: ox_pt_11, type: sensor, channel: sen_b.i03, x: 0.2303, y: 0.232, decimals: 2}  # OX-PT-11
+  - {id: ox_pt_12, type: sensor, channel: sen_b.i04, x: 0.3475, y: 0.2160, decimals: 2}  # OX-PT-12
+  - {id: ox_pt_13, type: sensor, channel: sen_b.i05, x: 0.6066, y: 0.7803, decimals: 2}  # OX-PT-13
+  - {id: ox_pt_41, type: sensor, channel: sen_a.v04, x: 0.7565, y: 0.7803, decimals: 2}  # OX-PT-41
+  - {id: ox_pt_42, type: sensor, channel: sen_a.v05, x: 0.8052, y: 0.7803, decimals: 2}  # OX-PT-42
+  - {id: ox_pt_43, type: sensor, channel: sen_a.v06, x: 0.8511, y: 0.7803, decimals: 2}  # OX-PT-43
+  - {id: ox_pt_44, type: sensor, channel: sen_a.v07, x: 0.9302, y: 0.7803, decimals: 2}  # OX-PT-44
+  - {id: ox_pt_51, type: sensor, channel: sen_a.v08, x: 0.8291, y: 0.6169, decimals: 2}  # OX-PT-51
+  - {id: ox_tc_51, type: sensor, channel: sen_a.v09, x: 0.8548, y: 0.6169, decimals: 2}  # OX-TC-51
+  - {id: ox_ts_11, type: sensor, channel: sen_a.v10, x: 0.2689, y: 0.2347, decimals: 2}  # OX-TS-11
+  - {id: ox_ts_12, type: sensor, channel: sen_a.v11, x: 0.3732, y: 0.2160, decimals: 2}  # OX-TS-12
+  - {id: ox_ts_42, type: sensor, channel: sen_a.v12, x: 0.8291, y: 0.7803, decimals: 2}  # OX-TS-42
+  - {id: ox_ts_44, type: sensor, channel: sen_a.v13, x: 0.9541, y: 0.7803, decimals: 2}  # OX-TS-44
+  - {id: pn_pt_11, type: sensor, channel: sen_a.v14, x: 0.4008, y: 0.8261, decimals: 2}  # PN-PT-11
+  - {id: ps_pt_11, type: sensor, channel: sen_a.v15, x: 0.2335, y: 0.6496, decimals: 2}  # PS-PT-11
+  - {id: ps_pt_12, type: sensor, channel: sen_b.v01, x: 0.3180, y: 0.6496, decimals: 2}  # PS-PT-12
+  - {id: ps_tc_11, type: sensor, channel: sen_b.v02, x: 0.2611, y: 0.6496, decimals: 2}  # PS-TC-11
+  - {id: tc_pt_41, type: sensor, channel: sen_b.v03, x: 0.9789, y: 0.4633, decimals: 2}  # TC-PT-41

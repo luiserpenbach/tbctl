@@ -3,6 +3,7 @@
 import pytest
 
 from tbctl.crc import crc16_ccitt_false
+from tbctl.hw.registers_gen import FIFO_ALLOCATE_BYTES, MAX_STEPS
 from tbctl.seqtable import Step, StepTable, TableFormatError
 
 
@@ -20,7 +21,7 @@ def table() -> StepTable:
 def test_roundtrip():
     t = table()
     raw = t.pack()
-    assert len(raw) == 12 + 5 * 6 + 2
+    assert len(raw) == 18 + 5 * 8 + 2
     assert StepTable.unpack(raw) == t
 
 
@@ -62,12 +63,31 @@ def test_guard_without_mask_rejected():
 
 
 def test_too_many_steps_rejected():
-    steps = tuple(Step(i * 2, 0) for i in range(129))
+    steps = tuple(Step(i * 2, 0) for i in range(MAX_STEPS + 1))
     with pytest.raises(TableFormatError, match="exceeds"):
         StepTable(0, 0, 0, 0, steps=steps)
 
 
 def test_max_size_fits_fifo():
-    steps = tuple(Step(i * 2, 0) for i in range(128))
+    steps = tuple(Step(i * 2, 0x3FFFFF) for i in range(MAX_STEPS))
     t = StepTable(0, 0, 0, 0, steps=steps, abort=steps)
-    assert len(t.pack()) <= 2048  # FIFO allocation
+    assert len(t.pack()) <= FIFO_ALLOCATE_BYTES
+
+
+def test_22_bit_words_roundtrip():
+    t = StepTable(
+        dio_inhibit=0x0FFF00,
+        safe_word=0x200000,
+        igniter_guard_ms=500,
+        igniter_mask=0x100000,
+        steps=(Step(0, 0x3FFFFF), Step(10, 0x0F0000)),
+        abort=(Step(0, 0x200000),),
+    )
+    assert StepTable.unpack(t.pack()) == t
+
+
+def test_word_above_22_bits_rejected():
+    with pytest.raises(TableFormatError, match="22-bit"):
+        Step(0, 0x400000)
+    with pytest.raises(TableFormatError, match="safe_word"):
+        StepTable(0, 0x400000, 0, 0)

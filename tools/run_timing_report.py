@@ -1,4 +1,14 @@
-"""Execute docs/timing-report.md (§10.3) against a USB-connected T7.
+"""Execute docs/timing-report.md (§10.3) against a T7 (USB or Ethernet).
+
+Usage::
+
+    uv run python tools/run_timing_report.py                      # USB
+    uv run python tools/run_timing_report.py --connection ethernet --ip 192.168.10.20
+    uv run python tools/run_timing_report.py --tests 4 --wd-config-dir configs-hopper
+
+Tests 1-3 use the example `configs/` (timing_test, coldflow_v1, the igniter
+on FIO6). Test 4 drives EVERY output of `--wd-config-dir` to its non-safe
+level at once (all valves energised): valve power off / unpressurised only.
 
 Notes
 -----
@@ -11,6 +21,7 @@ Notes
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import statistics
@@ -23,7 +34,7 @@ import yaml
 from labjack import ljm
 
 from tbctl.config.loader import load_config_dir
-from tbctl.config.models import Sequence
+from tbctl.config.models import OUTPUT_READ_NAMES, Sequence, output_word
 from tbctl.hw.ljm_iface import LjmDevice
 from tbctl.hw.registers_gen import ARM_MAGIC, INTERP_VERSION, REG_NAME, Cmd, SeqError, SeqState
 from tbctl.hw.script_loader import deploy_script
@@ -36,10 +47,12 @@ OUT_JSON = REPO / "docs" / "timing-report-results.json"
 REPORT = REPO / "docs" / "timing-report.md"
 MAX_STEPS = 100  # full timing_test; streaming LOAD parse removed the OOM cap
 BIT = {"valve.purge": 4, "valve.ox_pre": 5, "igniter.main": 6}
+# LJM connection, set from the command line in main()
+CONN = {"type": "USB", "ident": "ANY"}
 
 
 def soft_reboot() -> None:
-    h = ljm.openS("T7", "USB", "ANY")
+    h = ljm.openS("T7", CONN["type"], CONN["ident"])
     try:
         ljm.eWriteAddress(h, 61998, ljm.constants.UINT32, 0x4C4A0000 | 40)
     finally:
@@ -48,7 +61,7 @@ def soft_reboot() -> None:
     time.sleep(4)
     for i in range(30):
         try:
-            h = ljm.openS("T7", "USB", "ANY")
+            h = ljm.openS("T7", CONN["type"], CONN["ident"])
             ljm.close(h)
             print("device back", i)
             return
@@ -59,7 +72,7 @@ def soft_reboot() -> None:
 
 
 def open_dev() -> LjmDevice:
-    dev = LjmDevice("ANY", "USB")
+    dev = LjmDevice(CONN["ident"], CONN["type"])
     for i in range(20):
         try:
             dev.open()
@@ -144,6 +157,30 @@ def upload_compiled(dev: LjmDevice, compiled) -> None:
         raise RuntimeError(f"CRC mismatch host={compiled.table.crc16:04X} dev={crc:04X}")
 
 
+def upload_table(dev: LjmDevice, table: StepTable) -> None:
+    words = table.to_u16_words()
+    reset_idle(dev)
+    with _suppress():
+        dev.write_name(REG_NAME["FIFO_ALLOCATE"], 0)
+    ensure_lua(dev)
+    dev.write_name(REG_NAME["FIFO_ALLOCATE"], float(len(words) * 2))
+    dev.write_name_array(REG_NAME["FIFO_DATA"], words)
+    dev.write_name(REG_NAME["CMD"], float(Cmd.LOAD))
+    st = await_state(dev, SeqState.LOADED, SeqState.FAULT)
+    if st == SeqState.FAULT:
+        raise RuntimeError(
+            f"LOAD fault {SeqError(int(dev.read_name(REG_NAME['ERROR_CODE']))).name}"
+        )
+    crc = int(dev.read_name(REG_NAME["CRC16"]))
+    if crc != table.crc16:
+        raise RuntimeError(f"CRC mismatch host={table.crc16:04X} dev={crc:04X}")
+
+
+def read_output_word(dev: LjmDevice) -> int:
+    """22-bit output word: DIO0-19 plus DAC0/DAC1 as bits 20/21."""
+    return output_word(*(dev.read_name(n) for n in OUTPUT_READ_NAMES))
+
+
 def arm_fire(dev: LjmDevice, hb_ms: int = 2000) -> None:
     dev.write_name(REG_NAME["HB_TIMEOUT_MS"], float(hb_ms))
     dev.write_name(REG_NAME["HEARTBEAT"], 1.0)
@@ -194,8 +231,8 @@ def setup_meta(dev: LjmDevice) -> dict:
         "t7_firmware": float(dev.read_name("FIRMWARE_VERSION")),
         "t7_serial": int(dev.read_name("SERIAL_NUMBER")),
         "ljm": "labjack-ljm",
-        "logic_analyzer": "NONE — USB DIO_STATE poll",
-        "node_hardware": "Windows laptop USB",
+        "logic_analyzer": f"NONE — {CONN['type']} DIO_STATE poll",
+        "node_hardware": f"{sys.platform} {CONN['type']} {CONN['ident']}",
         "max_steps_loaded": MAX_STEPS,
         "notes": f"timing_test prefix: {MAX_STEPS} steps (streaming LOAD parse; OOM cap removed).",
     }
@@ -311,18 +348,10 @@ def test2(dev: LjmDevice, bundle) -> dict:
         steps=(Step(0, igniter_bit | safe), Step(200, safe)),
         abort=(Step(0, safe),),
     )
-    # upload raw words
-    words = table.to_u16_words()
-    reset_idle(dev)
-    with _suppress():
-        dev.write_name(REG_NAME["FIFO_ALLOCATE"], 0)
-    ensure_lua(dev)
-    dev.write_name(REG_NAME["FIFO_ALLOCATE"], float(len(words) * 2))
-    dev.write_name_array(REG_NAME["FIFO_DATA"], words)
-    dev.write_name(REG_NAME["CMD"], float(Cmd.LOAD))
-    st = await_state(dev, SeqState.LOADED, SeqState.FAULT)
-    if st == SeqState.FAULT:
-        out["igniter_error"] = SeqError(int(dev.read_name(REG_NAME["ERROR_CODE"]))).name
+    try:
+        upload_table(dev, table)
+    except RuntimeError as e:
+        out["igniter_error"] = str(e)
         out["igniter_guard_pass"] = False
         return out
     arm_fire(dev, hb_ms=5000)
@@ -370,18 +399,29 @@ def test3(dev: LjmDevice, bundle) -> dict:
 
 
 def test4(dev: LjmDevice, chmap) -> tuple[dict, LjmDevice]:
+    """Lua killed while RUNNING with every output at its NON-safe level; the
+    hardware watchdog must bring every controlled line (FIO/EIO/CIO and the
+    DAC outputs) back to the safe image."""
     print("\n=== 4. Watchdog after Lua kill ===")
-    bundle = load_config_dir(REPO / "configs")
-    compiled = compile_sequence(bundle.sequences["coldflow_v1"].model, chmap)
+    safe = chmap.safe_word()
+    controlled = chmap.controlled_mask()
+    unsafe = (safe ^ controlled) & controlled
+    table = StepTable(
+        dio_inhibit=chmap.dio_inhibit(),
+        safe_word=safe,
+        igniter_guard_ms=0,
+        igniter_mask=0,
+        steps=(Step(0, unsafe), Step(60000, safe)),
+        abort=(Step(0, safe),),
+    )
     configure_watchdog(dev, chmap)
-    upload_compiled(dev, compiled)
+    upload_table(dev, table)
     arm_fire(dev, hb_ms=30000)
+    time.sleep(0.3)
+    before = read_output_word(dev)
+    print(f"outputs before kill: 0x{before & controlled:06X} (expect 0x{unsafe:06X})")
     timeout = float(chmap.device.watchdog_timeout_s)
     t0 = time.perf_counter()
-    # Ensure live inhibit/direction so watchdog has an image to enforce
-    with _suppress():
-        configure_watchdog(dev, chmap)
-    time.sleep(0.5)
     dev.write_name("LUA_RUN", 0.0)
     # Wait past the watchdog's startup grace AND its comm timeout: with the
     # previous 10 s startup delay and a 6 s wait the watchdog never armed and
@@ -393,19 +433,18 @@ def test4(dev: LjmDevice, chmap) -> tuple[dict, LjmDevice]:
     dev.close()
     time.sleep(wait_s)
     dev = open_dev()
-    dio = int(dev.read_name("DIO_STATE"))
-    controlled = 0
-    for c in chmap.outputs():
-        if c.hw.startswith("FIO"):
-            controlled |= 1 << int(c.hw.removeprefix("FIO"))
-    safe_bits = dio & controlled
+    after = read_output_word(dev)
+    wrong = (after ^ safe) & controlled
+    ok = (before & controlled) == unsafe and wrong == 0
     out = {
-        "dio_state": f"0x{dio:04X}",
-        "controlled_mask": f"0x{controlled:04X}",
-        "safe_bits": f"0x{safe_bits:04X}",
-        "outputs_at_safe_word": safe_bits == 0,
+        "controlled_mask": f"0x{controlled:06X}",
+        "safe_word": f"0x{safe:06X}",
+        "before_kill": f"0x{before & controlled:06X}",
+        "after_watchdog": f"0x{after & controlled:06X}",
+        "wrong_bits": f"0x{wrong:06X}",
+        "outputs_at_safe_word": wrong == 0,
         "timeout_observed_s": time.perf_counter() - t0,
-        "result": "PASS" if safe_bits == 0 else "FAIL",
+        "result": "PASS" if ok else "FAIL",
     }
     print(json.dumps(out, indent=2))
     # Redeploy after sampling (flash may be busy — best-effort)
@@ -551,10 +590,26 @@ class _suppress:
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--connection", choices=["usb", "ethernet"], default="usb")
+    ap.add_argument("--ip", help="T7 IP for --connection ethernet")
+    ap.add_argument("--tests", default="1234", help="which of tests 1-4 to run, e.g. 4 or 123")
+    ap.add_argument(
+        "--wd-config-dir",
+        default="configs",
+        help="config dir whose outputs test 4 checks (e.g. configs-hopper)",
+    )
+    ap.add_argument("--no-report", action="store_true", help="do not rewrite docs/timing-report*")
+    args = ap.parse_args()
+    if args.connection == "ethernet":
+        if not args.ip:
+            ap.error("--ip is required with --connection ethernet")
+        CONN.update(type="ETHERNET", ident=args.ip)
     print("soft-reboot for clean heap…")
     soft_reboot()
     bundle = load_config_dir(REPO / "configs")
     chmap = bundle.channels.model
+    wd_chmap = load_config_dir(REPO / args.wd_config_dir).channels.model
     results: dict = {"setup": {}, "tests": {}}
     dev = open_dev()
     try:
@@ -571,11 +626,13 @@ def main() -> int:
             print("WARNING: watchdog configure failed; continuing")
         results["setup"] = setup_meta(dev)
         print("SETUP", json.dumps(results["setup"], indent=2))
-        for key, fn in (
-            ("1_step_timing", lambda: test1(dev, chmap)),
-            ("2_abort_igniter", lambda: test2(dev, bundle)),
-            ("3_hb_loss", lambda: test3(dev, bundle)),
+        for num, key, fn in (
+            ("1", "1_step_timing", lambda: test1(dev, chmap)),
+            ("2", "2_abort_igniter", lambda: test2(dev, bundle)),
+            ("3", "3_hb_loss", lambda: test3(dev, bundle)),
         ):
+            if num not in args.tests:
+                continue
             try:
                 results["tests"][key] = fn()
             except Exception as e:
@@ -584,14 +641,18 @@ def main() -> int:
                 with _suppress():
                     ensure_lua(dev)
                     reset_idle(dev)
-        try:
-            wd, dev = test4(dev, chmap)
-            results["tests"]["4_watchdog"] = wd
-        except Exception as e:
-            print("4_watchdog ERROR:", e)
-            results["tests"]["4_watchdog"] = {"result": "ERROR", "error": str(e)}
-            dev = open_dev()
-            ensure_lua(dev)
+        if "4" in args.tests:
+            try:
+                wd, dev = test4(dev, wd_chmap)
+                results["tests"]["4_watchdog"] = wd
+            except Exception as e:
+                print("4_watchdog ERROR:", e)
+                results["tests"]["4_watchdog"] = {"result": "ERROR", "error": str(e)}
+                dev = open_dev()
+                ensure_lua(dev)
+            # back to the node's own watchdog image (test 4 may use another config)
+            with _suppress():
+                configure_watchdog(dev, chmap)
         results["tests"]["5_power_cycle"] = test5()
         results["tests"]["6_soak"] = {
             "result": "PENDING",
@@ -601,6 +662,9 @@ def main() -> int:
         with _suppress():
             ensure_lua(dev)
             dev.close()
+    print(json.dumps(results["tests"], indent=2))
+    if args.no_report:
+        return 0
     OUT_JSON.write_text(json.dumps(results, indent=2), encoding="utf-8")
     fill_report(results)
     print("wrote", OUT_JSON)

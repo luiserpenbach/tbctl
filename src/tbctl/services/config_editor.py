@@ -22,7 +22,7 @@ from tbctl.config.models import (
     Sequence,
     cross_validate_pid,
     cross_validate_sequence,
-    dio_number,
+    output_bit,
 )
 from tbctl.services.compiler import CompiledSequence, compile_sequence
 
@@ -123,7 +123,7 @@ def sequence_timeline(ctx, compiled: CompiledSequence) -> dict:
         "outputs": [
             {
                 "tag": c.tag,
-                "bit": dio_number(c.hw),
+                "bit": output_bit(c.hw),
                 "kind": c.kind,
                 "active_level": chmap.active_level(c),
             }

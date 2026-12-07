@@ -1,0 +1,15 @@
+# Bench check for the VLV-21 outputs (unpressurised, valve power may be off):
+# opens one valve per output kind (FIO, EIO, CIO, DAC) for 0.4 s each.
+# Used for TODO.md §3 Test 5 (power cut while ARMED). Not a test procedure.
+name: bench_check
+description: Bench check, one valve per output kind (FIO/EIO/CIO/DAC), 0.4 s each
+test_type: cold_flow
+max_duration_s: 3.0
+steps:
+  - {t: 0.000, set: {valve.v07: open}}
+  - {t: 0.400, set: {valve.v07: close, valve.v04: open}}
+  - {t: 0.800, set: {valve.v04: close, valve.v13: open}}
+  - {t: 1.200, set: {valve.v13: close, valve.v06: open}}
+  - {t: 1.600, set: {valve.v06: close}}
+abort:
+  - {t: 0.000, set: {valve.v07: close, valve.v04: close, valve.v13: close, valve.v06: close}}
