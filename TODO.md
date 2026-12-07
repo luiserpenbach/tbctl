@@ -161,6 +161,27 @@ node host ROCK 4C+ over Ethernet, valve power off, `tools/run_timing_report.py
   table loads in 1.1 s.
 - Still open: the soak, a logic analyser for the official sign-off.
 
+**PicoScope 3405D MSO on the ROCK, 2026-12-07** (`tools/pico/`, Pico's arm64
+`libps3000a` from labs.picotech.com, valve board unplugged, CB37 on Mux80 X2/X3):
+
+- Edge timing, scope on the pins: `bench_check` fired 10x, probe A on FIO0
+  (v07), B on DAC0 (v06). All 40 edges within **1.46 ms** of nominal (limit
+  3 ms); v06 pulse 399.9-400.1 ms. Only the first edge after FIRE comes
+  ~1.0-1.4 ms after the tick grid, all later steps sit on it within
+  +-0.1 ms. Levels: FIO high 3.38-3.46 V, DAC0 high 5.07-5.15 V. This is
+  `bench_check` (4 edges), not yet the 100-step `timing_test`.
+- Analog path: AWG sine 2 Vpp into AIN60 (`sen_a.v01`, CB37 "AIN12" on X3),
+  temp node at **2000 Hz** (service stopped): 1-900 Hz measured within
+  +-75 ppm, amplitude -0.12 to -0.22 % (AWG spec ~1 %), offset -6 mV,
+  residual < 1 mV rms at 100 Hz, no amplitude loss up to 900 Hz, no stream
+  errors. DC +-1.5 V read back within 5 mV at 100 Hz.
+- Stream rate on the ROCK (all 42 AIN + DIO word, recording + one WS client):
+  200-2400 Hz sustained with no gaps, node CPU 59-79 % of one core; the T7
+  refuses 3000 Hz (`STREAM_SCAN_RATE_INVALID`). The host is not the limit.
+- Still open with the scope: Mux80 crosstalk at high rates (needs the
+  neighbour input grounded, e.g. CB37 "AIN10" on X3 -> GND), the 100-step
+  `timing_test`, abort latency with a marker line, boot glitches (Test 5).
+
 - [ ] Test 1, step timing: the full 100-step `timing_test`, every edge within
       3 ms. It **FAILED** last time (Lua out of memory, only 8/100 steps ran).
       The streaming LOAD parse that fixes this has not run on hardware yet,
