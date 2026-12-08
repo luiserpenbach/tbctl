@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { abortSequence, fetchDashboard, fetchStatus, saveDashboard, setControlMode } from "../api";
 import { useStore, type View } from "../store";
 import { getThemePref, setThemePref, type ThemePref } from "../theme-pref";
@@ -8,10 +8,67 @@ import { RecorderModal } from "./panels/RecorderPanel";
 const NAV: [View, string][] = [
   ["dashboard", "Dashboard"],
   ["runs", "Runs"],
+];
+// configuration pages, tucked under one Settings entry
+const SETTINGS: [View, string][] = [
   ["channels", "Channels"],
   ["sequences", "Sequences"],
-  ["pid", "P&ID"],
+  ["pid", "Control Diagrams"],
 ];
+
+function SettingsMenu() {
+  const view = useStore((s) => s.view);
+  const setView = useStore((s) => s.setView);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const current = SETTINGS.find(([v]) => v === view);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("pointerdown", away);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("pointerdown", away);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <div className="nav-menu" ref={ref}>
+      <button
+        className={`nav-btn ${current ? "active" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        Settings
+        {current && <span className="nav-sub">{current[1]}</span>}
+        <svg className="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div className="nav-pop" role="menu">
+          {SETTINGS.map(([v, label]) => (
+            <button
+              key={v}
+              role="menuitem"
+              className={`nav-pop-item ${view === v ? "active" : ""}`}
+              onClick={() => {
+                setView(v);
+                setOpen(false);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // annunciator colour per sequencer state
 const SEQ_TONE: Record<string, string> = {
@@ -214,6 +271,7 @@ export function StatusBar() {
             {label}
           </button>
         ))}
+        <SettingsMenu />
       </nav>
       <span className="spacer" />
       <MissionClock />

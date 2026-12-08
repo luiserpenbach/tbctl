@@ -129,7 +129,7 @@ function ChannelForm({
           <span style={{ width: 70 }}>tag</span>
           {inp(c.tag, (s) => upd({ tag: s }), 180)}
         </div>
-        <div className="modal-row" title="P&ID / display name, e.g. PT-CC-01 — the channel name in hopper-test-lab exports">
+        <div className="modal-row" title="Display name on control diagrams, e.g. PT-CC-01 — the channel name in hopper-test-lab exports">
           <span style={{ width: 70 }}>name</span>
           {inp(c.name, (s) => upd({ name: s }), 180)}
         </div>

@@ -227,7 +227,7 @@ export function PanelModal({
         )}
         {type === "pid" && (
           <div className="modal-row">
-            <span>P&amp;ID</span>
+            <span>Control diagram</span>
             <select
               className="seq-select"
               value={pidName}
