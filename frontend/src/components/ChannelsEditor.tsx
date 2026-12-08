@@ -125,16 +125,25 @@ function ChannelForm({
     <div className="modal-overlay" onClick={onCancel}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-title">{chan.tag ? `Edit ${chan.tag}` : "New channel"}</div>
-        <div className="modal-row">
-          <span style={{ width: 70 }}>tag</span>
+        <div
+          className="modal-row"
+          title="The component's P&ID tag, e.g. OX-AV-11 or PT-CC-01 — how the team refers to it. Shown on control diagrams, valve buttons and in hopper-test-lab exports."
+        >
+          <span style={{ width: 96 }}>Component ID</span>
+          <input
+            className="modal-input"
+            style={{ width: 180, flex: "none" }}
+            placeholder="e.g. OX-AV-11"
+            value={c.name ?? ""}
+            onChange={(e) => upd({ name: e.target.value })}
+          />
+        </div>
+        <div className="modal-row" title="Internal channel tag used in sequences, dashboards and recordings, e.g. valve.ox_main">
+          <span style={{ width: 96 }}>tag</span>
           {inp(c.tag, (s) => upd({ tag: s }), 180)}
         </div>
-        <div className="modal-row" title="Display name on control diagrams, e.g. PT-CC-01 — the channel name in hopper-test-lab exports">
-          <span style={{ width: 70 }}>name</span>
-          {inp(c.name, (s) => upd({ name: s }), 180)}
-        </div>
         <div className="modal-row">
-          <span style={{ width: 70 }}>kind</span>
+          <span style={{ width: 96 }}>kind</span>
           <select
             className="seq-select"
             value={c.kind}
@@ -167,11 +176,11 @@ function ChannelForm({
         {c.kind === "derived" && (
           <>
             <div className="modal-row">
-              <span style={{ width: 70 }}>unit</span>
+              <span style={{ width: 96 }}>unit</span>
               {inp(c.unit, (s) => upd({ unit: s }), 70)}
             </div>
             <div className="modal-row">
-              <span style={{ width: 70 }}>expr</span>
+              <span style={{ width: 96 }}>expr</span>
               {inp(c.expr, (s) => upd({ expr: s }), 300)}
             </div>
             <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>
@@ -183,7 +192,7 @@ function ChannelForm({
         )}
         {!isOutput && c.kind !== "derived" && (
           <div className="modal-row">
-            <span style={{ width: 70 }}>unit</span>
+            <span style={{ width: 96 }}>unit</span>
             {inp(c.unit, (s) => upd({ unit: s }), 70)}
             <span>rate group</span>
             {inp(c.rate_group, (s) => upd({ rate_group: s }), 80)}
@@ -194,7 +203,7 @@ function ChannelForm({
             className="modal-row"
             title="written to the T7 before every stream start; neg = negative input of a differential pair (AIN0/AIN1 …, Mux80 AIN48/AIN56 …), empty = single-ended"
           >
-            <span style={{ width: 70 }}>range</span>
+            <span style={{ width: 96 }}>range</span>
             <select
               className="seq-select"
               style={{ flex: "none", minWidth: 0, width: 90 }}
@@ -219,7 +228,7 @@ function ChannelForm({
             className="modal-row"
             title="record the mean of every stream scan in each sample period; the stream then runs at the fastest of 1000/500/250/200/100 Hz the T7 accepts (±0.1 V inputs settle slowly). At 50 Hz this cancels 50 Hz mains hum and cuts noise by ~√(scans per sample), at ~half a period (10 ms) of extra lag"
           >
-            <span style={{ width: 70 }}>average</span>
+            <span style={{ width: 96 }}>average</span>
             <label style={{ display: "flex", gap: 5, alignItems: "center", textTransform: "none", letterSpacing: 0 }}>
               <input
                 type="checkbox"
@@ -233,7 +242,7 @@ function ChannelForm({
         {isAnalog && c.cal && (
           <>
             <div className="modal-row">
-              <span style={{ width: 70 }}>cal</span>
+              <span style={{ width: 96 }}>cal</span>
               <select
                 className="seq-select"
                 value={c.cal.kind}
@@ -256,14 +265,14 @@ function ChannelForm({
             </div>
             {c.cal.kind === "linear" && (
               <div className="modal-row">
-                <span style={{ width: 70 }}>gain / offset</span>
+                <span style={{ width: 96 }}>gain / offset</span>
                 {inp(c.cal.gain, (s) => upd({ cal: { kind: "linear", gain: parseFloat(s) || 0, offset: (c.cal as { offset: number }).offset } }))}
                 {inp(c.cal.offset, (s) => upd({ cal: { kind: "linear", gain: (c.cal as { gain: number }).gain, offset: parseFloat(s) || 0 } }))}
               </div>
             )}
             {c.cal.kind === "polynomial" && (
               <div className="modal-row">
-                <span style={{ width: 70 }}>coeffs c0..cN</span>
+                <span style={{ width: 96 }}>coeffs c0..cN</span>
                 {inp(c.cal.coeffs.join(", "), (s) =>
                   upd({ cal: { kind: "polynomial", coeffs: s.split(",").map((x) => parseFloat(x) || 0) } }), 220)}
               </div>
@@ -271,11 +280,11 @@ function ChannelForm({
             {c.cal.kind === "table" && (
               <>
                 <div className="modal-row">
-                  <span style={{ width: 70 }}>x (V)</span>
+                  <span style={{ width: 96 }}>x (V)</span>
                   {inp(c.cal.x.join(", "), (s) => upd({ cal: { ...(c.cal as { kind: "table"; x: number[]; y: number[] }), x: s.split(",").map((v) => parseFloat(v) || 0) } }), 220)}
                 </div>
                 <div className="modal-row">
-                  <span style={{ width: 70 }}>y (EU)</span>
+                  <span style={{ width: 96 }}>y (EU)</span>
                   {inp(c.cal.y.join(", "), (s) => upd({ cal: { ...(c.cal as { kind: "table"; x: number[]; y: number[] }), y: s.split(",").map((v) => parseFloat(v) || 0) } }), 220)}
                 </div>
               </>
@@ -285,7 +294,7 @@ function ChannelForm({
         )}
         {c.kind === "valve" && (
           <div className="modal-row">
-            <span style={{ width: 70 }}>fail safe</span>
+            <span style={{ width: 96 }}>fail safe</span>
             <select className="seq-select" value={c.fail_safe} onChange={(e) => upd({ fail_safe: e.target.value })}>
               <option>closed</option>
               <option>open</option>
@@ -299,7 +308,7 @@ function ChannelForm({
         )}
         {c.kind === "igniter" && (
           <div className="modal-row">
-            <span style={{ width: 70 }}>max on ms</span>
+            <span style={{ width: 96 }}>max on ms</span>
             {inp(c.max_on_ms, (s) => upd({ max_on_ms: parseInt(s) || 0 }), 80)}
             <span>on state</span>
             <select className="seq-select" value={c.on_state} onChange={(e) => upd({ on_state: e.target.value })}>
@@ -398,14 +407,15 @@ export function ChannelsEditor() {
       </div>
       <table className="value-table">
         <thead>
-          <tr style={{ color: "var(--text-faint)", fontSize: 11.5, textTransform: "uppercase" }}>
-            <td>tag</td><td>pin</td><td>kind</td><td>unit</td><td>cal</td><td>live</td><td></td>
+          <tr style={{ color: "var(--text-faint)", fontSize: 11.5, textTransform: "uppercase", whiteSpace: "nowrap" }}>
+            <td>Component ID</td><td>channel tag</td><td>pin</td><td>kind</td><td>unit</td><td>cal</td><td>live</td><td></td>
           </tr>
         </thead>
         <tbody>
           {cfg.channels.map((c) => (
             <tr key={c.tag + c.hw}>
-              <td>{c.tag}</td>
+              <td style={{ fontWeight: 600, color: c.name ? "var(--text)" : "var(--text-faint)" }}>{c.name || "—"}</td>
+              <td style={{ color: "var(--text-dim)" }}>{c.tag}</td>
               <td style={{ color: "var(--text-dim)" }}>{c.hw ?? "calc"}</td>
               <td>{c.kind}</td>
               <td className="unit">{c.unit ?? c.fail_safe}</td>
@@ -431,8 +441,12 @@ export function ChannelsEditor() {
                     : "—"}
               </td>
               <td style={{ whiteSpace: "nowrap" }}>
-                <button className="panel-btn" onClick={() => setEditing(c)}>⚙</button>
-                <button className="panel-btn" onClick={() => { setCfg({ ...cfg, channels: cfg.channels.filter((x) => x !== c) }); setDirty(true); }}>✕</button>
+                <button className="panel-btn" title="channel settings" onClick={() => setEditing(c)}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
+                </button>
+                <button className="panel-btn danger" title="delete channel" onClick={() => { setCfg({ ...cfg, channels: cfg.channels.filter((x) => x !== c) }); setDirty(true); }}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                </button>
               </td>
             </tr>
           ))}

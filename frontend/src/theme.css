@@ -222,8 +222,6 @@ input, select, textarea, button { font: inherit; }
 .nav-btn.active { background: var(--surface-2); color: var(--foreground); }
 .nav-menu { position: relative; display: inline-flex; }
 .nav-menu .nav-btn { display: inline-flex; align-items: center; gap: 6px; }
-.nav-sub { color: var(--muted); font-weight: 400; }
-.nav-sub::before { content: "/"; margin-right: 6px; color: var(--subtle); }
 .nav-caret { width: 12px; height: 12px; opacity: 0.7; }
 .nav-pop {
   position: absolute;
