@@ -28,7 +28,20 @@ const pad = (n: number, w = 2) => String(Math.floor(n)).padStart(w, "0");
 const hms = (s: number) => `${pad(s / 3600)}:${pad((s % 3600) / 60)}:${pad(s % 60)}`;
 const mmss = (ms: number) => `${pad(ms / 60000)}:${pad((ms % 60000) / 1000)}.${pad((ms % 1000) / 10)}`;
 
+const THEME_TITLES: Record<ThemePref, string> = {
+  light: "Theme: light",
+  system: "Theme: follow the system",
+  dark: "Theme: dark",
+  mono: "Theme: monochrome (focus) — black and white, green = open, red = alarm",
+};
+
 const THEME_ICONS: Record<ThemePref, React.ReactNode> = {
+  mono: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" />
+    </svg>
+  ),
   light: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
       <circle cx="12" cy="12" r="4" />
@@ -52,13 +65,13 @@ function ThemeSwitch() {
   const [pref, setPref] = useState<ThemePref>(getThemePref);
   return (
     <div className="theme-switch" role="group" aria-label="theme">
-      {(["light", "system", "dark"] as const).map((p) => (
+      {(["light", "system", "dark", "mono"] as const).map((p) => (
         <button
           key={p}
           type="button"
           className={pref === p ? "active" : ""}
           aria-pressed={pref === p}
-          title={p === "system" ? "Theme: follow the system" : `Theme: ${p}`}
+          title={THEME_TITLES[p]}
           onClick={() => {
             setThemePref(p);
             setPref(p);
