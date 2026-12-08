@@ -47,7 +47,7 @@ export function RunEventsBar() {
       <span className="microlabel" title="what the node logged during this run: sequence steps, valve commands, notes, aborts">
         Event log
       </span>
-      {!open && key.length === 0 && <span className="report-none">no fire, abort, redline or note</span>}
+      {!open && key.length === 0 && <span className="report-none" title="no run, abort, redline or note in this recording">none</span>}
       {(open ? events : key).map((e, i) => (
         <span
           key={i}

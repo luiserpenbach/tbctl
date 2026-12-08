@@ -35,7 +35,7 @@ export function RunAnnotations() {
         Annotations
       </span>
       {anns.length === 0 && (
-        <span className="report-none">none — drag across a chart to mark a time range</span>
+        <span className="report-none" title="drag across a chart to mark a time range">none</span>
       )}
       {anns.map((a) => (
         <span
