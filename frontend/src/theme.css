@@ -94,6 +94,45 @@
   color-scheme: light;
 }
 
+/* monochrome focus theme: black, white and grey lines. Colour is kept for
+   exactly two things: green = open / on / running, red = alarm / abort.
+   Chart series stay coloured, they are data. */
+:root[data-theme="mono"] {
+  --background: #000000;
+  --surface: #000000;
+  --surface-2: #121212;
+  --line: #2e2e2e;
+  --line-strong: #5c5c5c;
+  --foreground: #ffffff;
+  --muted: #b4b4b4;
+  --subtle: #7d7d7d;
+  --accent: #ffffff;
+  --accent-fg: #000000;
+  --good: #2fd15a;
+  --warn: #ffffff;
+  --bad: #ff3b30;
+  --info: #ffffff;
+  --bad-solid: #e0241b;
+  --plot-grid: #1f1f1f;
+  --plot-axis: #a0a0a0;
+  --shadow: none;
+  --shadow-lg: 0 0 0 1px #5c5c5c;
+  color-scheme: dark;
+}
+:root[data-theme="mono"] .panel,
+:root[data-theme="mono"] .modal { border-color: var(--line-strong); }
+:root[data-theme="mono"] .panel-header,
+:root[data-theme="mono"] .nav-btn,
+:root[data-theme="mono"] .ann,
+:root[data-theme="mono"] button.btn { font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.04em; }
+:root[data-theme="mono"] .panel-header { font-size: 12px; }
+:root[data-theme="mono"] button.btn { font-size: 11.5px; }
+:root[data-theme="mono"] .ann { font-size: 11px; }
+/* states that were amber or blue: white outline instead of a tint */
+:root[data-theme="mono"] .ann.warn,
+:root[data-theme="mono"] .ann.info,
+:root[data-theme="mono"] .chip.warn { background: transparent; }
+
 * { box-sizing: border-box; }
 
 html, body, #root {
@@ -222,7 +261,7 @@ input, select, textarea, button { font: inherit; }
   height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line-strong);
   color: var(--muted);

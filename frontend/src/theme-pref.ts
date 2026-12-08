@@ -1,10 +1,11 @@
-// Theme preference: "system" follows the OS, "light" / "dark" pin it. The
+// Theme preference: "system" follows the OS, "light" / "dark" pin it and
+// "mono" is the black-and-white focus theme. The
 // resolved theme lives on <html data-theme>, which theme.css keys off; the
 // same logic runs inline in index.html before first paint (no flash).
 import { useEffect, useState } from "react";
 
-export type ThemePref = "system" | "light" | "dark";
-export type Theme = "light" | "dark";
+export type ThemePref = "system" | "light" | "dark" | "mono";
+export type Theme = "light" | "dark" | "mono";
 
 const KEY = "tbctl.theme";
 const mq = window.matchMedia("(prefers-color-scheme: light)");
@@ -12,7 +13,7 @@ const mq = window.matchMedia("(prefers-color-scheme: light)");
 export function getThemePref(): ThemePref {
   try {
     const v = localStorage.getItem(KEY);
-    if (v === "light" || v === "dark" || v === "system") return v;
+    if (v === "light" || v === "dark" || v === "system" || v === "mono") return v;
   } catch {
     // storage blocked (private window): fall back to the OS
   }
@@ -43,7 +44,10 @@ apply(getThemePref());
 
 /** The theme currently shown, re-rendering whenever it changes. */
 export function useTheme(): Theme {
-  const read = (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  const read = (): Theme => {
+    const t = document.documentElement.dataset.theme;
+    return t === "light" || t === "mono" ? t : "dark";
+  };
   const [theme, setTheme] = useState<Theme>(read);
   useEffect(() => {
     const obs = new MutationObserver(() => setTheme(read()));
