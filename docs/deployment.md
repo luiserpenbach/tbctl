@@ -119,6 +119,38 @@ curl -s localhost:8000/api/status | python3 -m json.tool | head
 Open `http://192.168.10.10:8000` from the laptop — dashboard should show
 live data and a green T7 chip.
 
+## 9. Firewall (recommended with a Wi-Fi uplink, 3 min)
+
+The node itself never listens on Wi-Fi, but SSH (with password login) and
+other system services do. `deploy/nftables-tbctl.nft` allows inbound traffic
+only on the bench LAN and on Tailscale; on Wi-Fi only replies to the node's
+own connections, DHCP, IPv6 basics and Tailscale's direct-connection port get
+in. The bench LAN stays open as the fallback way in if Tailscale is down.
+Check the interface names in the file first (`ip -br addr`).
+
+Load it with an automatic rollback, test from a second shell over Tailscale
+and from the bench LAN, then make it permanent:
+
+```bash
+sudo apt-get install -y nftables
+sudo nft -c -f deploy/nftables-tbctl.nft          # syntax check
+sudo systemd-run --on-active=300 --unit=fw-rollback nft delete table inet tbctl_fw
+sudo nft -f deploy/nftables-tbctl.nft             # active, removed again in 5 min
+# ... check: SSH via Tailscale, dashboard, T7 stream, internet ...
+sudo systemctl stop fw-rollback.timer
+sudo install -m 644 -o root -g root deploy/nftables-tbctl.nft /etc/nftables.conf
+sudo systemctl enable --now nftables
+```
+
+Do not use the Debian default `/etc/nftables.conf`: its `flush ruleset`
+also wipes Tailscale's rules. To switch the firewall off:
+`sudo nft delete table inet tbctl_fw` (until reboot) or
+`sudo systemctl disable nftables`.
+
+Running on the ROCK 4C+ since 2026-12-07; verified that SSH and the other
+listening ports are unreachable on the Wi-Fi address (IPv4 and IPv6) while
+Tailscale, the dashboard, the T7 stream and internet access keep working.
+
 ## Remote help with Claude Code (optional)
 
 To let Claude Code work on the node (logs, configs, `tbctl` commands,

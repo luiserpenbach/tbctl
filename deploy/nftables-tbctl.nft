@@ -1,0 +1,32 @@
+#!/usr/sbin/nft -f
+# tbctl bench node firewall (ROCK 4C+, 2026-12-07).
+# Inbound only via Tailscale (tailscale0) and the bench LAN (end0, T7 + local
+# dashboard). Everything else, in particular the WLAN uplink (wlan0), only gets
+# replies to our own connections plus what DHCP, IPv6 and Tailscale need.
+# Interface names are the ROCK's (Debian 12): on a Raspberry Pi the bench port
+# is usually eth0. Check with `ip -br addr` and edit before loading.
+# Own table, no "flush ruleset": Tailscale's own rules stay untouched.
+# Re-loading this file is safe (the table is deleted and rebuilt).
+
+table inet tbctl_fw
+delete table inet tbctl_fw
+
+table inet tbctl_fw {
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept
+		ct state established,related accept
+		ct state invalid drop
+
+		iifname "tailscale0" accept
+		iifname "end0" accept
+
+		# uplink essentials
+		meta l4proto ipv6-icmp icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+		meta l4proto icmp icmp type { destination-unreachable, time-exceeded } accept
+		udp sport 67 udp dport 68 accept      # DHCPv4 client
+		udp sport 547 udp dport 546 accept    # DHCPv6 client
+		udp dport 41641 accept                # Tailscale direct (peer-to-peer) connections
+	}
+}
