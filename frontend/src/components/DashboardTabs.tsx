@@ -1,4 +1,4 @@
-import { fetchDashboard, fetchDashboards, post, saveDashboard } from "../api";
+import { fetchDashboard, fetchDashboards, post } from "../api";
 import { useStore } from "../store";
 
 async function del(url: string) {
@@ -77,17 +77,6 @@ export function DashboardTabs() {
           {dashboard && (
             <button className="btn" title="duplicate current" onClick={() => create(dashboard.name)}>
               ⧉
-            </button>
-          )}
-          {dashboard && (
-            <button
-              className="btn"
-              title="save current dashboard"
-              onClick={() =>
-                saveDashboard(dashboard.name, dashboard).catch((e) => alert(String(e)))
-              }
-            >
-              Save
             </button>
           )}
         </>

@@ -27,6 +27,7 @@ export function RunEventsBar() {
   const viewMode = useStore((s) => s.viewMode);
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [open, setOpen] = useState(false);
+  const key = events.filter((e) => e.event in COLOR);
   const runId = viewMode.mode === "run" ? viewMode.run.run_id : null;
   const tStart = viewMode.mode === "run" ? viewMode.run.t_start : 0;
 
@@ -42,11 +43,12 @@ export function RunEventsBar() {
   if (!runId || events.length === 0) return null;
 
   return (
-    <div className="report-bar" style={{ marginTop: -4 }}>
-      <button className="btn sm" onClick={() => setOpen(!open)}>
-        {open ? "▾" : "▸"} Events ({events.length})
-      </button>
-      {(open ? events : events.filter((e) => e.event in COLOR)).map((e, i) => (
+    <div className="report-bar">
+      <span className="microlabel" title="what the node logged during this run: sequence steps, valve commands, notes, aborts">
+        Event log
+      </span>
+      {!open && key.length === 0 && <span className="report-none">no fire, abort, redline or note</span>}
+      {(open ? events : key).map((e, i) => (
         <span
           key={i}
           className="ann-row"
@@ -56,6 +58,9 @@ export function RunEventsBar() {
           +{Math.max(0, e.time - tStart).toFixed(1)}s {eventText(e).slice(0, 60)}
         </span>
       ))}
+      <button className="btn sm" onClick={() => setOpen(!open)}>
+        {open ? "Key events only" : `Show all ${events.length}`}
+      </button>
     </div>
   );
 }

@@ -5,8 +5,9 @@ import { OUTCOME_LABEL, type Outcome } from "../types";
 
 const OUTCOMES = Object.keys(OUTCOME_LABEL) as Outcome[];
 
-// Automated post-run review report (Sift-style): pass/fail per rule for the
-// selected run, shown while reviewing it. Rules live in configs/review.yaml.
+// Two rows of the run review: the operator's verdict (outcome + tags, both
+// exported to hopper-test-lab) and the automatic checks (pass/fail per rule
+// of configs/review.yaml, evaluated on the recorded data).
 
 function fmtVal(v: number | null): string {
   if (v === null) return "—";
@@ -62,74 +63,86 @@ export function RunReportBar() {
       })
       .catch((e) => setMsg(String(e).replace(/^Error: /, "")));
 
+  const saveTags = () => saveMeta({ tags: tagText.split(",").map((t) => t.trim()).filter(Boolean) });
+
   return (
-    <div className="report-bar">
-      <span className="microlabel">Run report</span>
-      {report === null && <span className="report-none">no report — </span>}
-      {report?.summary && (
-        <span
-          className={`chip ${report.summary.failed > 0 ? "bad" : "ok"}`}
-          title={`sequence: ${report.sequence ?? "none"}`}
-        >
-          <span className="dot" />
-          {report.summary.failed > 0
-            ? `${report.summary.failed} FAILED`
-            : `${report.summary.passed}/${report.summary.total} PASS`}
+    <>
+      <div className="report-bar">
+        <span className="microlabel" title="your verdict on this run; exported to Hopper Test Lab">
+          Outcome
         </span>
-      )}
-      {report?.results.map((r) => (
-        <span
-          key={r.name}
-          className={`report-rule ${r.passed === true ? "pass" : r.passed === false ? "fail" : "skip"}`}
-          title={
-            r.skipped ??
-            `${r.metric}(${r.tag}) over ${r.window} window · limit ${limitText(r)}`
-          }
-        >
-          {r.name} {r.skipped ? "SKIP" : `${fmtVal(r.value)} ${r.passed ? "✓" : "✗"}`}
+        {OUTCOMES.map((o) => (
+          <button
+            key={o}
+            className={`btn sm outcome-btn ${o} ${run.outcome === o ? "active" : ""}`}
+            title={run.outcome === o ? "click to clear" : `mark this run as ${OUTCOME_LABEL[o]}`}
+            onClick={() => saveMeta(run.outcome === o ? { clear_outcome: true } : { outcome: o })}
+          >
+            {OUTCOME_LABEL[o]}
+          </button>
+        ))}
+        <span className="microlabel" style={{ marginLeft: 10 }}>
+          Tags
         </span>
-      ))}
-      <button className="btn sm" onClick={rerun}>
-        {report ? "Re-evaluate" : "Evaluate"}
-      </button>
-      <span className="spacer" style={{ flex: 1 }} />
-      {OUTCOMES.map((o) => (
+        <input
+          className="modal-input"
+          style={{ width: 200, flex: "none" }}
+          placeholder="e.g. coldflow, nozzle-b"
+          value={tagText}
+          onChange={(e) => setTagText(e.target.value)}
+          onBlur={saveTags}
+          onKeyDown={(e) => e.key === "Enter" && saveTags()}
+        />
+        <span className="spacer" style={{ flex: 1 }} />
         <button
-          key={o}
-          className={`btn sm outcome-btn ${o} ${run.outcome === o ? "active" : ""}`}
-          title="run outcome (click again to clear)"
+          className="btn sm"
+          title="copy a link that opens this run, dashboard and overlays on another machine"
           onClick={() =>
-            saveMeta(run.outcome === o ? { clear_outcome: true } : { outcome: o })
+            navigator.clipboard
+              .writeText(window.location.href)
+              .then(() => setMsg("link copied"))
+              .catch(() => setMsg(window.location.href))
           }
         >
-          {OUTCOME_LABEL[o]}
+          Copy link
         </button>
-      ))}
-      <input
-        className="modal-input"
-        style={{ width: 170, flex: "none" }}
-        placeholder="tags, comma separated"
-        value={tagText}
-        onChange={(e) => setTagText(e.target.value)}
-        onBlur={() => saveMeta({ tags: tagText.split(",").map((t) => t.trim()).filter(Boolean) })}
-        onKeyDown={(e) =>
-          e.key === "Enter" &&
-          saveMeta({ tags: tagText.split(",").map((t) => t.trim()).filter(Boolean) })
-        }
-      />
-      <button
-        className="btn sm"
-        title="copy a shareable link to this exact view"
-        onClick={() =>
-          navigator.clipboard
-            .writeText(window.location.href)
-            .then(() => setMsg("link copied"))
-            .catch(() => setMsg(window.location.href))
-        }
-      >
-        Copy link
-      </button>
-      {msg && <span style={{ fontSize: 11.5, color: "var(--amber)" }}>{msg}</span>}
-    </div>
+        {msg && <span style={{ fontSize: 11.5, color: "var(--amber)" }}>{msg}</span>}
+      </div>
+      <div className="report-bar">
+        <span
+          className="microlabel"
+          title="limits from configs/review.yaml, checked against the recorded data of this run"
+        >
+          Automatic checks
+        </span>
+        {report === null && <span className="report-none">not evaluated yet</span>}
+        {report && report.results.length === 0 && (
+          <span className="report-none">no rule applies to this run</span>
+        )}
+        {report?.summary && report.results.length > 0 && (
+          <span
+            className={`chip ${report.summary.failed > 0 ? "bad" : "ok"}`}
+            title={`sequence: ${report.sequence ?? "none"}`}
+          >
+            <span className="dot" />
+            {report.summary.failed > 0
+              ? `${report.summary.failed} failed`
+              : `${report.summary.passed}/${report.summary.total} passed`}
+          </span>
+        )}
+        {report?.results.map((r) => (
+          <span
+            key={r.name}
+            className={`report-rule ${r.passed === true ? "pass" : r.passed === false ? "fail" : "skip"}`}
+            title={r.skipped ?? `${r.metric}(${r.tag}) over ${r.window} window · limit ${limitText(r)}`}
+          >
+            {r.name} {r.skipped ? "skipped" : `${fmtVal(r.value)} ${r.passed ? "✓" : "✗"}`}
+          </span>
+        ))}
+        <button className="btn sm" onClick={rerun} title="run the rules of configs/review.yaml on this run again">
+          {report ? "Check again" : "Run checks"}
+        </button>
+      </div>
+    </>
   );
 }

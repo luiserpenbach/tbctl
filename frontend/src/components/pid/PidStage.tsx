@@ -170,9 +170,9 @@ export function PidStage({
   liveValue?: (channel: string) => number | null;
   staleOf?: (channel: string) => boolean;
   unitOf?: (channel: string) => string;
-  onElementClick?: (el: PidElement) => void;
+  onElementClick?: (el: PidElement, ev: React.MouseEvent) => void;
   edit?: PidEdit;
-  children?: (box: StageBox) => React.ReactNode; // overlay (confirm popover)
+  children?: (box: StageBox) => React.ReactNode; // overlay (hint popover)
 }) {
   const outer = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -487,7 +487,7 @@ export function PidStage({
         const rotation = el.type === "sensor" ? 0 : (el.rotation ?? 0);
         const common = {
           onPointerDown: edit ? (ev: React.PointerEvent) => downElement(el, ev) : undefined,
-          onClick: edit ? undefined : () => onElementClick?.(el),
+          onClick: edit ? undefined : (ev: React.MouseEvent) => onElementClick?.(el, ev),
         };
         const style: React.CSSProperties = {
           left: cx,
