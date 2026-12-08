@@ -170,7 +170,7 @@ export function PidEditor() {
   };
   useEffect(refresh, []);
 
-  const okToDiscard = () => !dirty || window.confirm("Discard unsaved P&ID changes?");
+  const okToDiscard = () => !dirty || window.confirm("Discard unsaved control diagram changes?");
 
   const select = async (name: string) => {
     if (!okToDiscard()) return;
@@ -539,7 +539,7 @@ export function PidEditor() {
   return (
     <div className="editor-page pid-editor">
       <div className="editor-head">
-        <span className="modal-title">P&amp;ID editor</span>
+        <span className="modal-title">Control diagrams</span>
         {list.map((p) => (
           <button
             key={p.name}
@@ -561,7 +561,7 @@ export function PidEditor() {
         </button>
       </div>
 
-      {!cfg && <div className="placeholder">select a P&amp;ID to edit, or create a new one</div>}
+      {!cfg && <div className="placeholder">select a control diagram to edit, or create a new one</div>}
 
       {cfg && (
         <>
@@ -903,7 +903,7 @@ export function PidEditor() {
                 <button
                   className="btn"
                   onClick={() => {
-                    if (!selected || !window.confirm(`Delete P&ID ${selected}?`)) return;
+                    if (!selected || !window.confirm(`Delete control diagram ${selected}?`)) return;
                     deletePid(selected)
                       .then(() => {
                         load(null, false);
@@ -914,7 +914,7 @@ export function PidEditor() {
                       .catch((e) => setMsg(String(e)));
                   }}
                 >
-                  delete P&amp;ID
+                  delete diagram
                 </button>
               </>
             )}

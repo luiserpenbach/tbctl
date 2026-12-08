@@ -23,7 +23,7 @@ export const PANEL_TITLES: Record<PanelConfig["type"], string> = {
   recorder_panel: "Recorder",
   raw_table: "Raw Channels",
   sim_panel: "Simulator",
-  pid: "P&ID",
+  pid: "Control Diagram",
   checklist_panel: "Checklist",
   xy: "XY Plot",
 };

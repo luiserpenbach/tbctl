@@ -39,7 +39,7 @@ export function PidPanel({ panel }: { panel: PanelConfig }) {
 
   const byTag = useMemo(() => new Map(channels.map((c) => [c.tag, c])), [channels]);
 
-  if (!panel.pid) return <div className="placeholder">no P&ID selected (configure panel)</div>;
+  if (!panel.pid) return <div className="placeholder">no control diagram selected (configure panel)</div>;
   if (err) return <div className="placeholder">{err}</div>;
   if (!cfg || !status) return <div className="placeholder">loading…</div>;
 
