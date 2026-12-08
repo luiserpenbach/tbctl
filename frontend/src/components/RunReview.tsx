@@ -98,7 +98,6 @@ function RunChannels({ runId }: { runId: string }) {
 export function RunReview() {
   const viewMode = useStore((s) => s.viewMode);
   const setViewMode = useStore((s) => s.setViewMode);
-  const setView = useStore((s) => s.setView);
   if (viewMode.mode !== "run") return null;
   const r = viewMode.run;
 
@@ -119,9 +118,6 @@ export function RunReview() {
           {r.sequence ? ` · sequence ${r.sequence}` : ""}
         </span>
         <span className="spacer" style={{ flex: 1 }} />
-        <button className="btn sm" onClick={() => setView("runs")}>
-          All runs
-        </button>
         <button className="btn sm primary" onClick={() => setViewMode({ mode: "live" })}>
           Back to live
         </button>

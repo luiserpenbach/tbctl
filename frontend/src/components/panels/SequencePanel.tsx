@@ -104,7 +104,7 @@ export function SequencePanel() {
           ? "Next: Ctrl+click Arm"
           : "Next: switch Control to Live (top right), then arm"
         : state === "ARMED"
-          ? "Next: Ctrl+click Fire — Abort disarms"
+          ? "Next: Ctrl+click Run — Abort disarms"
           : state === "RUNNING"
             ? "Running — Abort stops it"
             : ["DONE", "ABORTED", "FAULT"].includes(state)
@@ -159,12 +159,7 @@ export function SequencePanel() {
               <span className="v">T+ {((seq?.elapsed_ms ?? 0) / 1000).toFixed(2)} s</span>
             </>
           ) : (
-            <>
-              <span className="k">
-                {!loadedName ? "sequence" : state === "IDLE" ? "last loaded" : "loaded"}
-              </span>
-              <span className="v">{loadedName || "—"}</span>
-            </>
+            <span className="v">{loadedName || "—"}</span>
           )}
         </div>
         {canReset && (
@@ -191,7 +186,6 @@ export function SequencePanel() {
         >
           <span className="seq-go-n">1</span>
           Arm
-          <span className="key-hint">Ctrl+click</span>
         </button>
         <span className="seq-arrow" aria-hidden>
           →
@@ -199,16 +193,15 @@ export function SequencePanel() {
         <button
           className={`btn seq-go ${state === "ARMED" ? "fire-ready" : ""}`}
           disabled={state !== "ARMED"}
-          title="Ctrl+click to fire"
+          title="Ctrl+click to run the sequence"
           onClick={(ev) =>
             isConfirmClick(ev)
               ? run(async () => fireSequence(selected))
-              : setHint("Hold Ctrl and click Fire to start the sequence")
+              : setHint("Hold Ctrl and click Run to start the sequence")
           }
         >
           <span className="seq-go-n">2</span>
-          Fire
-          <span className="key-hint">Ctrl+click</span>
+          Run
         </button>
       </div>
 

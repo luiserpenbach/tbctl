@@ -28,18 +28,6 @@ const pad = (n: number, w = 2) => String(Math.floor(n)).padStart(w, "0");
 const hms = (s: number) => `${pad(s / 3600)}:${pad((s % 3600) / 60)}:${pad(s % 60)}`;
 const mmss = (ms: number) => `${pad(ms / 60000)}:${pad((ms % 60000) / 1000)}.${pad((ms % 1000) / 10)}`;
 
-function HopperMark() {
-  // lander silhouette: body, legs, feet and a plume
-  return (
-    <svg className="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="7.5" y="3.5" width="9" height="8" rx="2.5" />
-      <path d="M10 7.5h4" opacity="0.55" />
-      <path d="M8.5 11.5 4.5 18.5M15.5 11.5l4 7M2.8 18.5h3.4M17.8 18.5h3.4M12 11.5v1.5" />
-      <path d="M10.5 13.5h3L12 21z" fill="currentColor" stroke="none" opacity="0.55" />
-    </svg>
-  );
-}
-
 const THEME_ICONS: Record<ThemePref, React.ReactNode> = {
   light: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -111,7 +99,7 @@ function MissionClock() {
     label: part("timeZoneName") || "MEZ",
     value: `${part("hour")}:${part("minute")}:${part("second")}`,
   };
-  if (state === "RUNNING") cell = { cls: "t-plus", label: "T+ fire", value: mmss(seq?.elapsed_ms ?? 0) };
+  if (state === "RUNNING") cell = { cls: "t-plus", label: "T+ run", value: mmss(seq?.elapsed_ms ?? 0) };
   else if (state === "ABORTING") cell = { cls: "abort", label: "Abort", value: mmss(seq?.elapsed_ms ?? 0) };
   else if (state === "ARMED") cell = { cls: "armed", label: "Armed", value: "T− HOLD" };
 
@@ -203,11 +191,9 @@ export function StatusBar() {
         </svg>
       </button>
       <div className="brand">
-        <HopperMark />
-        <div className="brand-text">
-          <span className="brand-name">Hopper</span>
-          <span className="brand-sub">Test &amp; mission control</span>
-        </div>
+        <span className="brand-name">
+          Hopper <span className="brand-op">Operator</span>
+        </span>
       </div>
       <nav className="nav">
         {NAV.map(([v, label]) => (
