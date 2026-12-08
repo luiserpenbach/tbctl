@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchPid, setManualValve, type PidConfigT, type PidElement } from "../../api";
+import { isConfirmClick } from "../../confirm";
 import { buffers, onSlowTick } from "../../databuf";
 import { useStore } from "../../store";
 import type { PanelConfig } from "../../types";
@@ -7,7 +8,8 @@ import { PidStage } from "../pid/PidStage";
 
 // Live P&ID mimic + control surface (roadmap phase 13). Valve clicks issue
 // the existing /api/manual/valve with the same gating as the valve panel
-// (control mode + sequencer IDLE) behind a click-to-confirm popover.
+// (control mode + sequencer IDLE). Ctrl+click actuates; a plain click only
+// shows what the Ctrl+click would do.
 
 export function PidPanel({ panel }: { panel: PanelConfig }) {
   const status = useStore((s) => s.status);
@@ -15,7 +17,7 @@ export function PidPanel({ panel }: { panel: PanelConfig }) {
   const channels = useStore((s) => s.channels);
   const [cfg, setCfg] = useState<PidConfigT | null>(null);
   const [err, setErr] = useState("");
-  // element pending a confirm click: {id, action}
+  // hint shown at an element after a plain click: {id, action}
   const [pending, setPending] = useState<{ id: string; tag: string; action: string } | null>(null);
   const [, setTick] = useState(0);
 
@@ -54,19 +56,20 @@ export function PidPanel({ panel }: { panel: PanelConfig }) {
     return s === undefined ? null : s === "open" || s === "on";
   };
 
-  const clickValve = (el: PidElement) => {
+  const clickValve = (el: PidElement, ev: React.MouseEvent) => {
     if (el.type !== "valve") return;
     const active = liveValve(el.channel);
     const c = byTag.get(el.channel);
     const action =
       c?.kind === "igniter" ? (active ? "off" : "on") : active ? "close" : "open";
-    if (pending?.id === el.id) {
+    if (!canActuate) return;
+    if (isConfirmClick(ev)) {
       setPending(null);
       setErr("");
       setManualValve(el.channel, action).catch((e) =>
         setErr(String(e).replace(/^Error: /, "")),
       );
-    } else if (canActuate) {
+    } else {
       setPending({ id: el.id, tag: el.channel, action });
     }
   };
@@ -92,7 +95,7 @@ export function PidPanel({ panel }: { panel: PanelConfig }) {
                 className="pid-confirm"
                 style={{ left: box.left + el.x * box.w, top: box.top + el.y * box.h - 26 }}
               >
-                {pending.action} {pending.tag.split(".")[1]}? click again
+                Ctrl+click to {pending.action} {pending.tag.split(".")[1]}
               </div>
             );
           }}

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { abortSequence, fetchStatus, saveDashboard, setControlMode } from "../api";
-import { useStore } from "../store";
+import { abortSequence, fetchDashboard, fetchStatus, saveDashboard, setControlMode } from "../api";
+import { useStore, type View } from "../store";
 import { getThemePref, setThemePref, type ThemePref } from "../theme-pref";
 import { ConnectionModal } from "./ConnectionModal";
+import { RecorderModal } from "./panels/RecorderPanel";
 
-type View = "dashboard" | "channels" | "sequences" | "pid";
 const NAV: [View, string][] = [
   ["dashboard", "Dashboard"],
+  ["runs", "Runs"],
   ["channels", "Channels"],
   ["sequences", "Sequences"],
   ["pid", "P&ID"],
@@ -101,7 +102,6 @@ function MissionClock() {
   }, []);
 
   const state = seq?.state ?? status?.sequencer.state ?? "";
-  const rec = status?.recording;
 
   // German time whatever the browser's zone; the label follows DST (MEZ / MESZ)
   const parts = BERLIN.formatToParts(now);
@@ -114,8 +114,6 @@ function MissionClock() {
   if (state === "RUNNING") cell = { cls: "t-plus", label: "T+ fire", value: mmss(seq?.elapsed_ms ?? 0) };
   else if (state === "ABORTING") cell = { cls: "abort", label: "Abort", value: mmss(seq?.elapsed_ms ?? 0) };
   else if (state === "ARMED") cell = { cls: "armed", label: "Armed", value: "T− HOLD" };
-  else if (rec?.active && rec.t_start)
-    cell = { cls: "rec", label: "Rec", value: hms(Math.max(0, now.getTime() / 1000 - rec.t_start)) };
 
   return (
     <div className="mission-clock" title="mission clock">
@@ -168,6 +166,7 @@ export function StatusBar() {
   const setView = useStore((s) => s.setView);
 
   const [connOpen, setConnOpen] = useState(false);
+  const [recOpen, setRecOpen] = useState(false);
   // re-render each second for heartbeat-age evaluation
   const [, setNow] = useState(0);
   useEffect(() => {
@@ -179,6 +178,9 @@ export function StatusBar() {
   const hbFresh = wsConnected && Date.now() - lastSeqAt < 2000;
   const seqState = seq?.state ?? status?.sequencer.state ?? "—";
   const recording = status?.recording.active ?? false;
+  const recStart = status?.recording.t_start;
+  // elapsed time sits in the Rec indicator itself (ticks with the 1 s re-render)
+  const recLabel = !recording ? "Off" : recStart ? hms(Math.max(0, Date.now() / 1000 - recStart)) : "On";
   const control = status?.control_enabled ?? false;
   const mode = status?.device.mode ?? "t7";
   const deviceLabel = !deviceOk
@@ -226,7 +228,13 @@ export function StatusBar() {
         />
         <Ann k="Link" v={hbFresh ? "Up" : "Down"} tone={hbFresh ? "ok" : "bad"} />
         <Ann k="Seq" v={seqState} tone={SEQ_TONE[seqState] ?? ""} />
-        <Ann k="Rec" v={recording ? "On" : "Off"} tone={recording ? "rec" : ""} />
+        <Ann
+          k="Rec"
+          v={recLabel}
+          tone={recording ? "rec" : ""}
+          onClick={() => setRecOpen(true)}
+          title={recording ? "recording — click to add a note or stop" : "click to start a data recording"}
+        />
         <Ann
           k="Control"
           v={control ? "Live" : "Safe"}
@@ -242,39 +250,47 @@ export function StatusBar() {
         </button>
       )}
       {connOpen && <ConnectionModal onClose={() => setConnOpen(false)} />}
+      {recOpen && <RecorderModal onClose={() => setRecOpen(false)} />}
       <ThemeSwitch />
-      {editMode && dashboard && (
-        <button
-          className="btn primary"
-          onClick={() =>
-            saveDashboard(dashboard.name, dashboard)
-              .then(() => setEditMode(false))
-              .catch((e) => alert(String(e)))
-          }
-        >
-          Save layout
-        </button>
-      )}
-      <button
-        className={`icon-btn ${editMode ? "active" : ""}`}
-        onClick={() => setEditMode(!editMode)}
-        title={editMode ? "done editing" : "edit layout"}
-        aria-label="edit layout"
-        style={editMode ? { color: "var(--accent)", borderColor: "var(--border)" } : undefined}
-      >
-        {editMode ? (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m5 12.5 4.5 4.5L19 7.5" />
-          </svg>
+      {view === "dashboard" &&
+        dashboard &&
+        (editMode ? (
+          // one way out with the changes, one without
+          <>
+            <button
+              className="btn"
+              title="leave edit mode and drop the layout changes"
+              onClick={() =>
+                fetchDashboard(dashboard.name)
+                  .then((d) => useStore.getState().setDashboard(d))
+                  .catch(() => {})
+                  .finally(() => setEditMode(false))
+              }
+            >
+              Discard
+            </button>
+            <button
+              className="btn primary"
+              title="save this layout and leave edit mode"
+              onClick={() =>
+                saveDashboard(dashboard.name, dashboard)
+                  .then(() => setEditMode(false))
+                  .catch((e) => alert(String(e)))
+              }
+            >
+              Save layout
+            </button>
+          </>
         ) : (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
-            <rect x="13.5" y="3.5" width="7" height="4" rx="1.5" />
-            <rect x="13.5" y="10.5" width="7" height="10" rx="1.5" />
-            <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
-          </svg>
-        )}
-      </button>
+          <button className="icon-btn" onClick={() => setEditMode(true)} title="edit layout" aria-label="edit layout">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+              <rect x="13.5" y="3.5" width="7" height="4" rx="1.5" />
+              <rect x="13.5" y="10.5" width="7" height="10" rx="1.5" />
+              <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+            </svg>
+          </button>
+        ))}
     </header>
   );
 }

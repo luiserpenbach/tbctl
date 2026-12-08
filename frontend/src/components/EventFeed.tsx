@@ -25,7 +25,10 @@ export function EventFeed() {
 
   return (
     <div className="event-feed">
-      <div className="group-header">events</div>
+      <div className="event-title">
+        Events
+        <span className="event-count">{events.length}</span>
+      </div>
       {events.length === 0 && <div className="event-row dim">no events yet</div>}
       {events.slice(0, 30).map((e, i) => (
         <div key={`${e.time}-${i}`} className={`event-row ${ALARM.has(e.event) ? "alarm" : ""}`}>

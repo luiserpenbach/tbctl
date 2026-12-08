@@ -305,6 +305,23 @@ class Recorder:
             f.attrs["user_meta"] = json.dumps(current)
         return current
 
+    def run_channels(self, run_id: str) -> list[dict]:
+        """Channel configuration a run was recorded with: the description
+        stored in the file (tag/name/kind/unit/hw) plus rate group and rate."""
+        path = self._run_path(run_id)
+        with h5py.File(path, "r") as f:
+            described = {}
+            if raw := f.attrs.get("channels_json"):
+                described = {c["tag"]: c for c in json.loads(raw)}
+            out = []
+            for group, g in f["groups"].items():
+                rate = float(g.attrs.get("rate_hz", 0.0))
+                for t in g.attrs["tags"]:
+                    tag = str(t)
+                    base = {"tag": tag, "name": "", "kind": "", "unit": "", "hw": ""}
+                    out.append({**base, **described.get(tag, {}), "group": group, "rate_hz": rate})
+            return out
+
     def run_events(self, run_id: str) -> list[dict]:
         """Events mirrored into the run file (notes, seq_*, redline_tripped...)."""
         path = self._run_path(run_id)

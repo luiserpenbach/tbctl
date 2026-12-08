@@ -168,6 +168,18 @@ export const fetchEvents = (limit = 100) =>
 export const postRunNote = (text: string) => post("/api/runs/note", { text });
 export const fetchRunEvents = (runId: string) =>
   get<{ events: EventRecord[] }>(`/api/runs/${runId}/events`);
+export interface RunChannel {
+  tag: string;
+  name: string;
+  kind: string;
+  unit: string;
+  hw: string;
+  group: string;
+  rate_hz: number;
+}
+/** Channel configuration the run was recorded with (stored in the run file). */
+export const fetchRunChannels = (runId: string) =>
+  get<{ channels: RunChannel[] }>(`/api/runs/${runId}/channels`);
 export const runCsvUrl = (runId: string, tags: string[]) =>
   `/api/runs/${runId}/export.csv?tags=${encodeURIComponent(tags.join(","))}`;
 /** Whole run in hopper-test-lab's import format (docs/hopper-test-lab.md). */

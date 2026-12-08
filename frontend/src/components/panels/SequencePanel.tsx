@@ -2,16 +2,22 @@ import { useCallback, useEffect, useState } from "react";
 import {
   abortSequence,
   armSequence,
+  fetchSequenceConfig,
   fetchSequences,
   fireSequence,
   loadSequence,
   resetSequence,
+  type BoundCfg,
   type CompileReport,
+  type SequenceConfig,
   type SequenceInfo,
 } from "../../api";
+import { isConfirmClick, useHint } from "../../confirm";
 import { useStore } from "../../store";
 
-type Pending = "arm" | "fire" | null;
+const fmtT = (t: number) => (Number.isInteger(t) ? t.toFixed(1) : String(+t.toFixed(3)));
+const bound = (b: BoundCfg) =>
+  `${b.min != null ? ` ≥ ${b.min}` : ""}${b.min != null && b.max != null ? " and" : ""}${b.max != null ? ` ≤ ${b.max}` : ""}`;
 
 export function SequencePanel() {
   const seq = useStore((s) => s.seqStatus);
@@ -19,8 +25,20 @@ export function SequencePanel() {
   const [sequences, setSequences] = useState<SequenceInfo[]>([]);
   const [selected, setSelected] = useState("");
   const [report, setReport] = useState<CompileReport | null>(null);
-  const [pending, setPending] = useState<Pending>(null);
+  const [hint, setHint] = useHint();
   const [err, setErr] = useState("");
+  // steps of the selected sequence, shown before it is loaded
+  const [preview, setPreview] = useState<SequenceConfig | null>(null);
+  useEffect(() => {
+    if (!selected) return;
+    let stale = false;
+    fetchSequenceConfig(selected)
+      .then((r) => !stale && setPreview(r.config))
+      .catch(() => !stale && setPreview(null));
+    return () => {
+      stale = true;
+    };
+  }, [selected]);
 
   const state = seq?.state ?? "—";
   // re-read the list whenever the sequencer changes state, so a sequence
@@ -38,7 +56,6 @@ export function SequencePanel() {
 
   const doAbort = useCallback(() => {
     abortSequence().catch((e) => setErr(String(e)));
-    setPending(null);
   }, []);
 
   // Esc-Esc -> ABORT (global while this panel is mounted)
@@ -77,6 +94,25 @@ export function SequencePanel() {
   const loadedName = sequences.find((s) => s.loaded)?.name ?? (report ? selected : "");
   const live = state === "RUNNING" || state === "ABORTING";
 
+  // what the operator has to do next, in plain words
+  const next = !selected
+    ? "No sequences found"
+    : state === "IDLE" || state === "—"
+      ? "Next: load the selected sequence"
+      : state === "LOADED"
+        ? controlEnabled
+          ? "Next: Ctrl+click Arm"
+          : "Next: switch Control to Live (top right), then arm"
+        : state === "ARMED"
+          ? "Next: Ctrl+click Fire — Abort disarms"
+          : state === "RUNNING"
+            ? "Running — Abort stops it"
+            : ["DONE", "ABORTED", "FAULT"].includes(state)
+              ? "Finished — Reset to load again"
+              : "";
+  const canReset = ["DONE", "ABORTED", "FAULT", "LOADED"].includes(state);
+  const selectedLoaded = loadedName === selected && state !== "IDLE" && state !== "—";
+
   return (
     <div className="seq-panel">
       <div className="seq-row">
@@ -86,7 +122,6 @@ export function SequencePanel() {
           onChange={(e) => {
             setSelected(e.target.value);
             setReport(null);
-            setPending(null);
           }}
         >
           {sequences.map((s) => (
@@ -95,8 +130,13 @@ export function SequencePanel() {
             </option>
           ))}
         </select>
-        <button className="btn" onClick={doLoad} disabled={!selected || live}>
-          Load
+        <button
+          className={`btn ${state === "IDLE" && selected ? "primary" : ""}`}
+          onClick={doLoad}
+          disabled={!selected || live || state === "ARMED"}
+          title="compile the selected sequence and send it to the T7"
+        >
+          {selectedLoaded ? "Reload" : "Load"}
         </button>
         {status?.checklist && (
           <span
@@ -127,64 +167,72 @@ export function SequencePanel() {
             </>
           )}
         </div>
+        {canReset && (
+          <button
+            className="btn sm"
+            title="unload the sequence and go back to idle"
+            onClick={() => run(resetSequence)}
+          >
+            Reset
+          </button>
+        )}
       </div>
 
       <div className="seq-actions">
-        {pending !== "arm" ? (
-          <button
-            className="btn"
-            disabled={state !== "LOADED" || !controlEnabled}
-            title={!controlEnabled ? "enable control mode first" : ""}
-            onClick={() => setPending("arm")}
-          >
-            Arm
-          </button>
-        ) : (
-          <button className="btn confirm" onClick={() => run(async () => armSequence(selected)).then(() => setPending(null))}>
-            Confirm arm
-          </button>
-        )}
-        {pending !== "fire" ? (
-          <button
-            className={`btn ${state === "ARMED" ? "fire-ready" : ""}`}
-            disabled={state !== "ARMED"}
-            onClick={() => setPending("fire")}
-          >
-            Fire
-          </button>
-        ) : (
-          <button className="btn confirm" onClick={() => run(async () => fireSequence(selected)).then(() => setPending(null))}>
-            Confirm fire
-          </button>
-        )}
         <button
-          className="btn"
-          disabled={!["DONE", "ABORTED", "FAULT", "LOADED"].includes(state)}
-          onClick={() => run(resetSequence)}
+          className={`btn seq-go ${state === "LOADED" && controlEnabled ? "confirm-ready" : ""}`}
+          disabled={state !== "LOADED" || !controlEnabled}
+          title={!controlEnabled ? "enable control mode first" : "Ctrl+click to arm"}
+          onClick={(ev) =>
+            isConfirmClick(ev)
+              ? run(async () => armSequence(selected))
+              : setHint("Hold Ctrl and click Arm to arm the sequence")
+          }
         >
-          Reset
+          <span className="seq-go-n">1</span>
+          Arm
+          <span className="key-hint">Ctrl+click</span>
+        </button>
+        <span className="seq-arrow" aria-hidden>
+          →
+        </span>
+        <button
+          className={`btn seq-go ${state === "ARMED" ? "fire-ready" : ""}`}
+          disabled={state !== "ARMED"}
+          title="Ctrl+click to fire"
+          onClick={(ev) =>
+            isConfirmClick(ev)
+              ? run(async () => fireSequence(selected))
+              : setHint("Hold Ctrl and click Fire to start the sequence")
+          }
+        >
+          <span className="seq-go-n">2</span>
+          Fire
+          <span className="key-hint">Ctrl+click</span>
         </button>
       </div>
 
+      <div className={`seq-next ${hint ? "hint" : ""}`}>{hint || next}</div>
+
       <div className="seq-scroll">
+      {progress !== null && (
+        <div className="progress-outer">
+          <div className="progress-inner" style={{ width: `${progress * 100}%` }} />
+        </div>
+      )}
+      {err && <div className="err-text">{err}</div>}
+
       {report && (
         <div className="seq-report">
-          <span className={`chip ${report.crc_match ? "ok" : "bad"}`}>
+          <span
+            className={`chip ${report.crc_match ? "ok" : "bad"}`}
+            title={`The T7 read the sequence back and its checksum ${
+              report.crc_match ? "matches" : "does NOT match"
+            } what was sent (CRC 0x${report.crc16.toString(16).toUpperCase().padStart(4, "0")})`}
+          >
             <span className="dot" />
-            CRC 0x{report.crc16.toString(16).toUpperCase().padStart(4, "0")}{" "}
-            {report.crc_match ? "verified" : "MISMATCH"}
+            {report.crc_match ? "Stored on T7 — verified" : "T7 copy differs — load again"}
           </span>
-          <span className="chip">
-            {report.n_steps} steps · {(report.duration_ms / 1000).toFixed(2)} s
-          </span>
-          <span className="chip">abort {report.n_abort_steps} steps</span>
-          {report.redlines.map((r) => (
-            <span key={r.tag} className="chip" title={`persist ${r.persist_ms} ms`}>
-              RL {r.tag}
-              {r.min !== null ? ` ≥${r.min}` : ""}
-              {r.max !== null ? ` ≤${r.max}` : ""}
-            </span>
-          ))}
           {report.warnings.map((w, i) => (
             <span key={i} className="chip warn">
               <span className="dot" />
@@ -194,12 +242,51 @@ export function SequencePanel() {
         </div>
       )}
 
-      {progress !== null && (
-        <div className="progress-outer">
-          <div className="progress-inner" style={{ width: `${progress * 100}%` }} />
+      {preview && preview.name === selected && (
+        <div className="seq-preview">
+          <div className="seq-preview-head">
+            <span>{selectedLoaded ? "Loaded steps" : "Preview — not loaded yet"}</span>
+            <span className="dim">
+              {preview.steps.length} steps · {fmtT(preview.steps[preview.steps.length - 1]?.t ?? 0)} s · abort{" "}
+              {preview.abort.length} steps
+            </span>
+          </div>
+          {preview.description && <div className="seq-preview-desc">{preview.description}</div>}
+          <table className="seq-preview-table">
+            <tbody>
+              {preview.steps.map((st, i) => (
+                <tr key={i}>
+                  <td className="t">T+{fmtT(st.t)} s</td>
+                  <td>
+                    {Object.entries(st.set).length === 0 && <span className="dim">no change</span>}
+                    {Object.entries(st.set).map(([tag, v]) => (
+                      <span key={tag} className={`seq-set ${v === "open" || v === "on" ? "on" : ""}`}>
+                        {tag} <b>{v}</b>
+                      </span>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {(preview.redlines.length > 0 || preview.preconditions.length > 0) && (
+            <div className="seq-report">
+              {preview.preconditions.map((r) => (
+                <span key={`p-${r.tag}`} className="chip" title="must hold before arming">
+                  needs {r.tag}
+                  {bound(r)}
+                </span>
+              ))}
+              {preview.redlines.map((r) => (
+                <span key={`r-${r.tag}`} className="chip" title="aborts the sequence when violated">
+                  aborts if {r.tag} leaves
+                  {bound(r)}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
-      {err && <div className="err-text">{err}</div>}
       </div>
 
       <button className="abort-btn" onClick={doAbort} title="also: press Esc twice">

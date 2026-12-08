@@ -10,6 +10,7 @@ import type {
   SeqStatusMsg,
 } from "./types";
 
+export type View = "dashboard" | "runs" | "channels" | "sequences" | "pid";
 export type ViewMode = { mode: "live" } | { mode: "run"; run: RunMeta };
 
 interface TbctlStore {
@@ -27,9 +28,9 @@ interface TbctlStore {
   overlayRuns: RunMeta[]; // runs overlaid on charts in run view (FIRE-aligned)
   annotationsVersion: number; // bumped on any annotation change -> refetch
   events: EventRecord[];
-  view: "dashboard" | "channels" | "sequences" | "pid";
+  view: View;
 
-  setView: (v: "dashboard" | "channels" | "sequences" | "pid") => void;
+  setView: (v: View) => void;
   pushEvent: (e: EventRecord) => void;
   setEvents: (e: EventRecord[]) => void;
   setRuns: (r: RunMeta[]) => void;
@@ -60,7 +61,7 @@ export const useStore = create<TbctlStore>((set) => ({
   dashboard: null,
   dashboards: [],
   editMode: false,
-  sidebarOpen: true,
+  sidebarOpen: false, // opens on demand (status-bar button)
   runs: [],
   viewMode: { mode: "live" },
   overlayRuns: [],

@@ -572,6 +572,18 @@ def build_router(ctx: NodeContext) -> APIRouter:
             raise HTTPException(404, str(e)) from e
         return {"ok": True}
 
+    @r.get("/runs/{run_id}/channels")
+    def run_channels(run_id: str) -> dict:
+        """Channel configuration the run was recorded with."""
+        from tbctl.services.recorder import RecorderError
+
+        try:
+            return {"channels": ctx.recorder.run_channels(run_id)}
+        except KeyError as e:
+            raise HTTPException(404, str(e)) from e
+        except RecorderError as e:
+            raise HTTPException(409, str(e)) from e
+
     @r.get("/runs/{run_id}/events")
     def run_events(run_id: str) -> dict:
         from tbctl.services.recorder import RecorderError

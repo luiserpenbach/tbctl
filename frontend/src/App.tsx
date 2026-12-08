@@ -5,9 +5,8 @@ import { ChannelsEditor } from "./components/ChannelsEditor";
 import { DashboardGrid } from "./components/DashboardGrid";
 import { DashboardTabs } from "./components/DashboardTabs";
 import { PidEditor } from "./components/PidEditor";
-import { RunAnnotations } from "./components/RunAnnotations";
-import { RunEventsBar } from "./components/RunEventsBar";
-import { RunReportBar } from "./components/RunReportBar";
+import { RunReview } from "./components/RunReview";
+import { RunsPage } from "./components/RunsPage";
 import { SequencesEditor } from "./components/SequencesEditor";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
@@ -49,12 +48,11 @@ export default function App() {
           {view === "dashboard" && (
             <>
               <DashboardTabs />
-              <RunReportBar />
-              <RunAnnotations />
-              <RunEventsBar />
+              <RunReview />
               <DashboardGrid />
             </>
           )}
+          {view === "runs" && <RunsPage />}
           {view === "channels" && <ChannelsEditor />}
           {view === "sequences" && <SequencesEditor />}
           {view === "pid" && <PidEditor />}

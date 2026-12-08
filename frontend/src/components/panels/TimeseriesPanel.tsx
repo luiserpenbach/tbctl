@@ -416,20 +416,6 @@ export function TimeseriesPanel({ panel }: { panel: PanelConfig }) {
           ))}
         </div>
       )}
-      <div className="series-chips" style={panel.show_legend === false ? { display: "none" } : {}}>
-        {tags.map((tag, i) => (
-          <span
-            key={tag}
-            className={`series-chip ${hidden.has(tag) ? "off" : ""}`}
-            onClick={() => toggleTag(tag)}
-            title={unitOf(tag)}
-          >
-            <span className="swatch" style={{ background: seriesColor(i) }} />
-            {tag}
-            {unitOf(tag) && <span className="legend-unit">({unitOf(tag)})</span>}
-          </span>
-        ))}
-      </div>
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
         {isHistory && viewMode.mode === "run" && (
           <span className="chip" style={{ position: "absolute", top: 4, left: 6, zIndex: 5 }}>
@@ -507,6 +493,20 @@ export function TimeseriesPanel({ panel }: { panel: PanelConfig }) {
           </div>
         )}
         <div ref={elRef} style={{ width: "100%", height: "100%" }} />
+      </div>
+      <div className="series-chips below" style={panel.show_legend === false ? { display: "none" } : {}}>
+        {tags.map((tag, i) => (
+          <span
+            key={tag}
+            className={`series-chip ${hidden.has(tag) ? "off" : ""}`}
+            onClick={() => toggleTag(tag)}
+            title={unitOf(tag)}
+          >
+            <span className="swatch" style={{ background: seriesColor(i) }} />
+            {tag}
+            {unitOf(tag) && <span className="legend-unit">({unitOf(tag)})</span>}
+          </span>
+        ))}
       </div>
     </div>
   );

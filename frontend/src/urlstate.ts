@@ -20,7 +20,7 @@ export async function applyHashOnce(): Promise<void> {
   try {
     const s = useStore.getState();
     const view = h.get("v");
-    if (view === "dashboard" || view === "channels" || view === "sequences" || view === "pid")
+    if (view === "dashboard" || view === "runs" || view === "channels" || view === "sequences" || view === "pid")
       s.setView(view);
     const dash = h.get("d");
     if (dash) {

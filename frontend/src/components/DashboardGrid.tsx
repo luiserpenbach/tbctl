@@ -6,7 +6,6 @@ import { PanelModal } from "./PanelModal";
 import { ChecklistPanel } from "./panels/ChecklistPanel";
 import { PidPanel } from "./panels/PidPanel";
 import { RawTablePanel } from "./panels/RawTablePanel";
-import { RecorderPanel } from "./panels/RecorderPanel";
 import { SequencePanel } from "./panels/SequencePanel";
 import { SimPanel } from "./panels/SimPanel";
 import { TimeseriesPanel } from "./panels/TimeseriesPanel";
@@ -29,6 +28,10 @@ export const PANEL_TITLES: Record<PanelConfig["type"], string> = {
   xy: "XY Plot",
 };
 
+// dashboards saved before the recorder moved into the status bar may still
+// list its panel: skip it instead of showing an empty card
+const shown = (p: PanelConfig) => p.type !== "recorder_panel";
+
 function PanelBody({ panel }: { panel: PanelConfig }) {
   switch (panel.type) {
     case "timeseries":
@@ -40,7 +43,7 @@ function PanelBody({ panel }: { panel: PanelConfig }) {
     case "sequence_panel":
       return <SequencePanel />;
     case "recorder_panel":
-      return <RecorderPanel />;
+      return null; // retired: recording lives behind the Rec indicator
     case "raw_table":
       return <RawTablePanel />;
     case "sim_panel":
@@ -66,7 +69,7 @@ export function DashboardGrid() {
 
   const layout: Layout[] = useMemo(
     () =>
-      (dashboard?.panels ?? []).map((p) => ({
+      (dashboard?.panels ?? []).filter(shown).map((p) => ({
         i: p.id,
         x: p.x,
         y: p.y,
@@ -92,7 +95,7 @@ export function DashboardGrid() {
           + Add panel
         </button>
         <span style={{ fontSize: 11, color: "var(--text-faint)" }}>
-          Drag headers to move · drag corners to resize · Save in the top bar
+          Drag headers to move · drag corners to resize · Save layout (top right) keeps the changes
         </span>
       </div>
     )}
@@ -116,7 +119,7 @@ export function DashboardGrid() {
         commit(l);
       }}
     >
-      {dashboard.panels.map((p) => (
+      {dashboard.panels.filter(shown).map((p) => (
         <div key={p.id}>
           <div className="panel">
             <div className="panel-header">
@@ -124,11 +127,16 @@ export function DashboardGrid() {
               <span>{p.id.toUpperCase()}</span>
               {editMode && (
                 <>
-                  <button className="panel-btn" title="configure" onClick={() => setModal(p)}>
-                    ⚙
+                  <button className="panel-btn" title="panel settings" onClick={() => setModal(p)}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
                   </button>
-                  <button className="panel-btn" title="remove" onClick={() => removePanel(p.id)}>
-                    ✕
+                  <button className="panel-btn danger" title="remove panel" onClick={() => removePanel(p.id)}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                      <path d="M6 6l12 12M18 6 6 18" />
+                    </svg>
                   </button>
                 </>
               )}

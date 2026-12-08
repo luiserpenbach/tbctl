@@ -9,7 +9,6 @@ const PANEL_TYPES: PanelConfig["type"][] = [
   "value_table",
   "valve_panel",
   "sequence_panel",
-  "recorder_panel",
   "raw_table",
   "sim_panel",
   "pid",

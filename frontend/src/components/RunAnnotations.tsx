@@ -27,11 +27,16 @@ export function RunAnnotations() {
         .catch(() => {});
   }, [runId, annVersion]);
 
-  if (!runId || anns.length === 0) return null;
+  if (!runId) return null;
 
   return (
-    <div className="report-bar" style={{ marginTop: -4 }}>
-      <span className="microlabel">Annotations</span>
+    <div className="report-bar">
+      <span className="microlabel" title="marked time ranges on this run, shown as shaded bands on the charts">
+        Annotations
+      </span>
+      {anns.length === 0 && (
+        <span className="report-none">none — drag across a chart to mark a time range</span>
+      )}
       {anns.map((a) => (
         <span
           key={a.id}
