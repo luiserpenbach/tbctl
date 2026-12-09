@@ -17,6 +17,7 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -559,6 +560,14 @@ class SeqStep(StrictModel):
         if not self.set and not self.abort_sets:
             raise ValueError("step needs `set` and/or `abort_sets`")
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_abort_sets(self, handler):
+        # keep plain steps in the form they always had: {t, set}
+        data = handler(self)
+        if not data.get("abort_sets"):
+            data.pop("abort_sets", None)
+        return data
 
 
 class Redline(StrictModel):
