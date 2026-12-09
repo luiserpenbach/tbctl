@@ -90,6 +90,10 @@ export interface SeqStepCfg {
   set: Record<string, string>;
   /** named abort sets this step activates / deactivates */
   abort_sets?: Record<string, "activate" | "deactivate">;
+  /** name of the variable that sets the wait before this step */
+  wait?: string;
+  /** the sequence waits before this step until the operator confirms */
+  confirm?: { text: string; timeout_s: number };
 }
 
 export interface BoundCfg {
@@ -114,6 +118,8 @@ export interface SequenceConfig {
   redlines: BoundCfg[];
   /** named sets of abort conditions, switched by steps */
   abort_sets?: Record<string, BoundCfg[]>;
+  /** operator-defined times in seconds, used as waits by steps */
+  variables?: Record<string, number>;
 }
 
 export interface TimelineData {
@@ -164,6 +170,7 @@ export const loadSequence = (name: string) => post<CompileReport>(`/api/sequence
 export const armSequence = (confirm: string) => post("/api/sequences/arm", { confirm });
 export const fireSequence = (confirm: string) => post("/api/sequences/fire", { confirm });
 export const abortSequence = () => post("/api/sequences/abort");
+export const confirmSequence = () => post("/api/sequences/confirm");
 export const resetSequence = () => post("/api/sequences/reset");
 export const setManualValve = (tag: string, state: string) =>
   post("/api/manual/valve", { tag, state });
@@ -352,3 +359,9 @@ export const deletePid = async (name: string) => {
 export const fetchPidAssets = () => get<{ assets: string[] }>("/api/pid/assets");
 export const uploadPidAsset = (name: string, svg: string) =>
   post<{ ok: boolean; asset: string }>("/api/pid/assets", { name, svg });
+
+/** Connector label on the electronics box -> T7 pin (configs/connectors.yaml). */
+export const fetchConnectors = () =>
+  get<{ connectors: Record<string, string> }>("/api/config/connectors");
+export const saveConnectors = (connectors: Record<string, string>) =>
+  post<{ ok: boolean; backup: string | null }>("/api/config/connectors", { connectors });

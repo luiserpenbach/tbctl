@@ -45,6 +45,9 @@ def cmd_validate(args: argparse.Namespace) -> int:
         print(f"OK {d.path}  sha256={d.sha256[:16]}…  ({len(d.model.panels)} panels)")
     if bundle.sim is not None:
         print(f"OK {bundle.sim.path}  (simulator plant model, --sim only)")
+    if bundle.connectors is not None:
+        n = len(bundle.connectors.model.connectors)
+        print(f"OK {bundle.connectors.path}  ({n} connector labels)")
     print("all configs valid")
     return 0
 
@@ -62,6 +65,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
     from tbctl.config.loader import load_channels
     from tbctl.hw.ljm_iface import LjmDevice
     from tbctl.hw.registers_gen import INTERP_VERSION, REG_NAME
+    from tbctl.seqtable import MIN_INTERP_VERSION
 
     chmap = load_channels(Path(args.config_dir) / "channels.yaml").model
     conn, ident = ("USB", "ANY") if args.usb else chmap.device.ljm_open_args()
@@ -94,6 +98,11 @@ def cmd_probe(args: argparse.Namespace) -> int:
             print(f"sequencer.lua is running (interp_version {v}) — ready")
         elif v == 0:
             print("sequencer.lua NOT running — run `tbctl deploy-lua` before sequencing")
+        elif MIN_INTERP_VERSION <= v < INTERP_VERSION:
+            print(
+                f"sequencer.lua is running (interp_version {v}, host has {INTERP_VERSION}) — ready, "
+                "but sequences with a confirmation step need `tbctl deploy-lua`"
+            )
         else:
             print(
                 f"WARNING: script reports interp_version {v}, host expects {INTERP_VERSION} — redeploy"

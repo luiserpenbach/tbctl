@@ -1,0 +1,21 @@
+# EXAMPLE connector map for the simulator config: label on the electronics
+# box -> T7 pin. Generic labels, one per pin used in channels.yaml.
+# Optional file; the node only uses a channel's `hw` pin, this is a lookup
+# for people (Settings > Channels shows and edits it).
+connectors:
+  SEN-1: AIN0
+  SEN-2: AIN1
+  SEN-3: AIN2
+  SEN-4: AIN3
+  SEN-5: AIN4
+  SEN-6: AIN5
+  SEN-7: AIN6
+  TC-1: AIN48
+  TC-2: AIN49
+  VLV-1: FIO0
+  VLV-2: FIO1
+  VLV-3: FIO2
+  VLV-4: FIO3
+  VLV-5: FIO4
+  VLV-6: FIO5
+  IGN-1: FIO6

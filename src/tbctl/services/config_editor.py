@@ -15,9 +15,16 @@ from pathlib import Path
 
 import yaml
 
-from tbctl.config.loader import load_channels, load_pid, load_sequence
+from tbctl.config.loader import (
+    _YamlLoader,
+    load_channels,
+    load_connectors,
+    load_pid,
+    load_sequence,
+)
 from tbctl.config.models import (
     ChannelMap,
+    ConnectorMap,
     PidConfig,
     Sequence,
     cross_validate_pid,
@@ -94,6 +101,93 @@ async def apply_channels(ctx, chmap: ChannelMap, payload: dict) -> dict:
         "channels.yaml applied (%d channels), stream restarted", len(new_loaded.model.channels)
     )
     return {"ok": True, "sha256": new_loaded.sha256, "backup": str(backup) if backup else None}
+
+
+def apply_connectors(ctx, cmap: ConnectorMap) -> dict:
+    """Write connectors.yaml (connector label -> T7 pin) and adopt it.
+
+    The map is a lookup for people; the node never reads it, so nothing is
+    restarted and the device is not touched.
+    """
+    path = ctx.config_dir / "connectors.yaml"
+    backup = backup_file(path)
+    header = "# Connector label on the electronics box -> T7 pin. Edited in Settings > Channels.\n"
+    path.write_text(header + yaml.safe_dump({"connectors": dict(cmap.connectors)}, sort_keys=False))
+    new_loaded = load_connectors(path)
+    ctx.bundle.connectors = new_loaded
+    ctx.events.log(
+        "connectors_saved",
+        sha256=new_loaded.sha256[:16],
+        backup=str(backup) if backup else None,
+        connectors=len(new_loaded.model.connectors),
+    )
+    log.info("connectors.yaml saved (%d labels)", len(new_loaded.model.connectors))
+    return {"ok": True, "sha256": new_loaded.sha256, "backup": str(backup) if backup else None}
+
+
+def _set_device_keys(text: str, changes: dict[str, str]) -> str | None:
+    """Replace values of existing keys in the top-level `device:` block,
+    keeping every other character (comments, layout). None = cannot do it."""
+    lines = text.split("\n")
+    start = next((i for i, ln in enumerate(lines) if re.match(r"^device:\s*(#.*)?$", ln)), None)
+    if start is None:
+        return None
+    todo = dict(changes)
+    for i in range(start + 1, len(lines)):
+        ln = lines[i]
+        if ln.strip() and not ln[0].isspace() and not ln.startswith("#"):
+            break  # next top-level key
+        m = re.match(r"^(\s+)(\w+)(:\s*)([^#\r]*?)(\s*(?:#.*)?\r?)$", ln)
+        if m and m.group(2) in todo:
+            lines[i] = m.group(1) + m.group(2) + m.group(3) + todo.pop(m.group(2)) + m.group(5)
+    return None if todo else "\n".join(lines)
+
+
+def persist_connection(ctx, mode: str, ip: str | None) -> dict:
+    """Make a successful usb/ethernet switch the start-up default.
+
+    Only `device.connection` (and `device.ip` for ethernet) change in
+    channels.yaml. Acquisition is not touched: the caller has just switched.
+    Returns {"saved": bool, "backup": ..., "error": ...}; never raises.
+    """
+    if mode not in ("usb", "ethernet"):
+        return {"saved": False}
+    loaded = ctx.bundle.channels
+    dev = loaded.model.device
+    changes: dict[str, str] = {}
+    if dev.connection != mode:
+        changes["connection"] = mode
+    if mode == "ethernet" and ip and ip != dev.ip:
+        changes["ip"] = ip
+    if not changes:
+        return {"saved": False}
+    path = loaded.path
+    try:
+        text = path.read_bytes().decode("utf-8")  # bytes: keep the line endings
+        data = yaml.load(text, Loader=_YamlLoader)
+        data["device"] = {**data["device"], **changes}
+        ChannelMap.model_validate(data)  # e.g. a malformed IP: leave the file alone
+        new_text = _set_device_keys(text, changes)
+        if new_text is None or yaml.load(new_text, Loader=_YamlLoader) != data:
+            new_text = yaml.safe_dump(data, sort_keys=False)  # same path as the channel editor
+        backup = backup_file(path)
+        path.write_bytes(new_text.encode("utf-8"))
+        new_loaded = load_channels(path)
+    except Exception as e:
+        log.warning("connection %s not saved as start-up default: %s", mode, e)
+        return {"saved": False, "error": str(e)}
+    ctx.bundle.channels = new_loaded
+    ctx.device_mgr.update_chmap(new_loaded.model)
+    # runs are stamped with the hash of the file as it now is on disk
+    ctx.recorder._channels_sha = new_loaded.sha256
+    ctx.events.log(
+        "connection_default_saved",
+        sha256=new_loaded.sha256[:16],
+        backup=str(backup) if backup else None,
+        **changes,
+    )
+    log.info("channels.yaml: start-up connection is now %s", changes)
+    return {"saved": True, "backup": str(backup) if backup else None}
 
 
 # ---------------------------------------------------------------------------

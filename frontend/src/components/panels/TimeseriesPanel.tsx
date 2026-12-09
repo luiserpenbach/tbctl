@@ -75,6 +75,10 @@ function toMarker(e: { event: string; time: number; [k: string]: unknown }): Mar
       return e.state === "ABORTED" || e.state === "FAULT"
         ? { t: e.time, letter: "A", color: token("--bad"), label: `${e.state} ${e.error ?? ""}` }
         : null;
+    case "seq_confirmed":
+      return { t: e.time, letter: "C", color: token("--good"), label: `confirmed: ${e.text ?? ""}` };
+    case "confirm_timeout":
+      return { t: e.time, letter: "A", color: token("--bad"), label: `no confirmation: ${e.text ?? ""}` };
     case "redline_tripped":
       return { t: e.time, letter: "R", color: token("--warn"), label: `abort condition ${abortCauseText(e)}` };
     default:

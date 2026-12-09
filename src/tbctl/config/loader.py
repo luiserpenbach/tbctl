@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from tbctl.config.models import (
     ChannelMap,
+    ConnectorMap,
     Dashboard,
     PidConfig,
     ReviewConfig,
@@ -138,6 +139,28 @@ def load_sim(path: Path, chmap: ChannelMap | None = None) -> Loaded[SimConfig]:
     return Loaded(cfg, sha, path)
 
 
+def load_connectors(path: Path) -> Loaded[ConnectorMap]:
+    """connectors.yaml: connector label -> T7 pin. An empty file is an empty map."""
+    try:
+        raw = path.read_bytes()
+    except OSError as e:
+        raise ConfigError(f"{path}: {e}") from e
+    try:
+        data = yaml.load(raw, Loader=_YamlLoader)
+    except yaml.YAMLError as e:
+        raise ConfigError(f"{path}: YAML parse error: {e}") from e
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path}: top level must be a mapping")
+    if data.get("connectors") is None:
+        data = {**data, "connectors": {}}
+    try:
+        return Loaded(ConnectorMap.model_validate(data), hashlib.sha256(raw).hexdigest(), path)
+    except ValidationError as e:
+        raise ConfigError(_format_validation_error(path, e)) from e
+
+
 @dataclass
 class ConfigBundle:
     channels: Loaded[ChannelMap]
@@ -146,6 +169,7 @@ class ConfigBundle:
     pids: dict[str, Loaded[PidConfig]] = field(default_factory=dict)
     review: Loaded[ReviewConfig] | None = None
     sim: Loaded[SimConfig] | None = None  # simulator plant model, --sim only
+    connectors: Loaded[ConnectorMap] | None = None  # box label -> T7 pin, for people only
 
 
 def load_config_dir(config_dir: Path) -> ConfigBundle:
@@ -164,6 +188,12 @@ def load_config_dir(config_dir: Path) -> ConfigBundle:
     if sim_path.is_file():
         try:
             bundle.sim = load_sim(sim_path, channels.model)
+        except ConfigError as e:
+            errors.append(str(e))
+    connectors_path = config_dir / "connectors.yaml"
+    if connectors_path.is_file():
+        try:
+            bundle.connectors = load_connectors(connectors_path)
         except ConfigError as e:
             errors.append(str(e))
     for sub, loader, target in (

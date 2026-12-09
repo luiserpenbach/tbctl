@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { buffers } from "../../databuf";
+import { limitState, paintLimit } from "../../limits";
 import { LiveValue } from "../LiveValue";
 import { useStore } from "../../store";
 import { isReadable, type PanelConfig } from "../../types";
@@ -11,14 +12,16 @@ function globToRegex(glob: string): RegExp {
 
 const fmt = (v: number | null) => (v === null ? "—" : v.toFixed(2));
 
-// grey the whole row out when its channel stops updating
-const markStale = (tag: string) => (el: HTMLSpanElement) => {
+// grey the whole row out when its channel stops updating; colour the value
+// amber near a limit that applies now and red outside it
+const markStale = (tag: string) => (el: HTMLSpanElement, v: number | null) => {
   const row = el.closest("tr");
   const stale = buffers.isStale(tag);
   if (row && row.classList.contains("stale") !== stale) {
     row.classList.toggle("stale", stale);
     row.title = stale ? "no fresh data" : "";
   }
+  paintLimit(el, limitState(tag, v));
 };
 
 export function ValueTablePanel({ panel }: { panel: PanelConfig }) {

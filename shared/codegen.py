@@ -204,28 +204,24 @@ _LUA_ADDR_KEYS = {
     "ERROR_CODE": "e",
     "INTERP_VERSION": "v",
     "ELAPSED_MS": "m",
+    "HOLD": "w",
     "FIFO_DATA": "f",
     "FIFO_ALLOCATE": "p",
     "FIFO_BYTES_IN": "b",
-    "FIFO_EMPTY": "y",
     "DIO_STATE": "d",
     "DIO_INHIBIT": "i",
     "DIO_DIRECTION": "o",
     "DAC0": "g",
     "DAC1": "l",
 }
+# Only what the script reads: every byte of the deployed script counts on the
+# T7 (see docs/t7-lua-stream-fixes.md), so unused constants are left out.
 _LUA_CONST_KEYS = {
     "INTERP_VERSION": "v",
     "ARM_MAGIC": "m",
     "DEFAULT_HB_TIMEOUT_MS": "h",
-    "DEFAULT_IGNITER_GUARD_MS": "g",
     "TICK_MS": "k",
     "MAX_STEPS": "s",
-    "MIN_STEP_SPACING_MS": "p",
-    "STEP_BYTES": "b",
-    "HEADER_BYTES": "e",
-    "TRAILER_BYTES": "r",
-    "ALLOCATE_BYTES": "a",
 }
 
 

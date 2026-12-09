@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from tbctl.config.loader import ConfigBundle
@@ -25,6 +26,7 @@ from tbctl.hw.registers_gen import (
     SeqError,
     SeqState,
 )
+from tbctl.seqtable import MIN_INTERP_VERSION
 from tbctl.services.acquisition import AcquisitionService
 from tbctl.services.compiler import CompiledSequence, compile_sequence
 from tbctl.services.events import EventLog
@@ -73,6 +75,15 @@ class SequencerService:
             await self.abort()
 
         self.redlines = RedlineWatcher(acq, events, _redline_abort)
+        # hooks for the automatic recording (services/autorecord.py)
+        self.on_armed: Callable[[str], Awaitable[None]] | None = None
+        self.on_finished: Callable[[], None] | None = None
+        # the confirmation the running sequence is waiting for, if any:
+        # {"step", "text", "timeout_s", "since" (monotonic), "t" (epoch)}
+        self._confirm: dict | None = None
+        # why the node itself aborted the last run (no confirmation in time);
+        # shown like a tripped abort condition, cleared by load / arm / reset
+        self.abort_note: dict | None = None
 
     # -- register helpers --------------------------------------------------
 
@@ -102,11 +113,19 @@ class SequencerService:
 
     # -- operations --------------------------------------------------------
 
-    def check_interp_version(self) -> None:
+    def check_interp_version(self, needs_hold: bool = False) -> None:
+        """The script on the T7 must be one this host can drive. An older
+        script (MIN_INTERP_VERSION) still runs everything except a sequence
+        with a confirmation step."""
         v = self._read("INTERP_VERSION")
-        if v != INTERP_VERSION:
+        if not MIN_INTERP_VERSION <= v <= INTERP_VERSION:
             raise SequencerError(
                 f"interpreter version mismatch: device reports {v}, host expects {INTERP_VERSION}"
+            )
+        if needs_hold and v < INTERP_VERSION:
+            raise SequencerError(
+                f"this sequence has a confirmation step, which needs sequencer firmware "
+                f"{INTERP_VERSION}; the T7 runs {v}. Deploy the firmware first (Connection dialog)."
             )
 
     async def load(self, name: str) -> dict:
@@ -122,10 +141,12 @@ class SequencerService:
             SeqState.FAULT,
         ):
             raise SequencerError(f"cannot load while {st.name}")
-        await asyncio.to_thread(self.check_interp_version)
-        self.redlines.clear_trip()  # a new load starts without an old abort cause
-
         loaded_file = self._bundle.sequences[name]
+        await asyncio.to_thread(self.check_interp_version, bool(loaded_file.model.confirm_times()))
+        self.redlines.clear_trip()  # a new load starts without an old abort cause
+        self.abort_note = None
+        self._confirm = None
+
         compiled = compile_sequence(loaded_file.model, self._bundle.channels.model)
 
         def _upload() -> None:
@@ -222,7 +243,16 @@ class SequencerService:
         except Exception:
             await self._heartbeat.stop()
             raise
-        self.redlines.arm(seq_model.redlines, seq_model.abort_sets, seq_model.abort_set_schedule())
+        self.redlines.arm(
+            seq_model.redlines,
+            seq_model.abort_sets,
+            seq_model.abort_set_schedule(),
+            seq_model.confirm_times(),
+        )
+        self.abort_note = None
+        self._confirm = None
+        if self.on_armed is not None:
+            await self.on_armed(self.loaded.name)  # before the event, so the run has it
         self._events.log(
             "seq_armed",
             sequence=self.loaded.name,
@@ -249,6 +279,76 @@ class SequencerService:
         await asyncio.to_thread(self._write, "CMD", Cmd.ABORT)
         self._events.log("seq_abort_commanded")
 
+    # -- confirmation steps -------------------------------------------------
+
+    def confirm_status(self) -> dict | None:
+        """What the running sequence is waiting for, for the operator UI."""
+        c = self._confirm
+        if c is None:
+            return None
+        return {
+            "step": c["step"],
+            "text": c["text"],
+            "timeout_s": c["timeout_s"],
+            "waited_s": round(time.monotonic() - c["since"], 1),
+        }
+
+    async def _watch_confirm(self, st: SeqState) -> None:
+        """Notice a hold on the device, and abort when nobody confirms in time."""
+        if st != SeqState.RUNNING or self.loaded is None:
+            self._confirm = None
+            return
+        steps = self._bundle.sequences[self.loaded.name].model.steps
+        if not any(s.confirm is not None for s in steps):
+            return
+        hold = await asyncio.to_thread(self._read, "HOLD")
+        if hold <= 0 or hold > len(steps) or steps[hold - 1].confirm is None:
+            self._confirm = None
+            return
+        if self._confirm is None or self._confirm["step"] != hold:
+            ask = steps[hold - 1].confirm
+            self._confirm = {
+                "step": hold,
+                "text": ask.text,
+                "timeout_s": ask.timeout_s,
+                "since": time.monotonic(),
+            }
+            self._events.log("confirm_requested", step=hold, text=ask.text, timeout_s=ask.timeout_s)
+            return
+        c = self._confirm
+        if time.monotonic() - c["since"] > c["timeout_s"]:
+            self.abort_note = {
+                "text": f"no confirmation within {c['timeout_s']:g} s ({c['text']})",
+            }
+            self._events.log(
+                "confirm_timeout", step=c["step"], text=c["text"], timeout_s=c["timeout_s"]
+            )
+            self._confirm = None
+            await self.abort()
+
+    async def confirm(self) -> dict:
+        """The operator confirms the step the sequence is waiting at."""
+        st = await asyncio.to_thread(self.state)
+        if st != SeqState.RUNNING:
+            raise SequencerError(f"nothing to confirm: sequencer is {st.name}")
+        hold = await asyncio.to_thread(self._read, "HOLD")
+        if hold <= 0:
+            raise SequencerError("nothing to confirm: the sequence is not waiting")
+        c = self._confirm if self._confirm and self._confirm["step"] == hold else None
+        await asyncio.to_thread(self._write, "CMD", Cmd.CONTINUE)
+        self.redlines.release_hold()
+        deadline = time.monotonic() + CMD_TIMEOUT_S
+        while await asyncio.to_thread(self._read, "HOLD") == hold:
+            if time.monotonic() > deadline:
+                raise SequencerError("the device did not take the confirmation")
+            await asyncio.sleep(POLL_INTERVAL_S)
+        steps = self._bundle.sequences[self.loaded.name].model.steps if self.loaded else []
+        ask = steps[hold - 1].confirm if 0 < hold <= len(steps) else None
+        waited = round(time.monotonic() - c["since"], 2) if c else None
+        self._confirm = None
+        self._events.log("seq_confirmed", step=hold, text=ask.text if ask else "", waited_s=waited)
+        return {"ok": True, "step": hold, "waited_s": waited}
+
     async def reset(self) -> None:
         st = await asyncio.to_thread(self.state)
         if st in (SeqState.RUNNING, SeqState.ABORTING):
@@ -256,10 +356,14 @@ class SequencerService:
         await self._heartbeat.stop()
         self.redlines.disarm()
         self.redlines.clear_trip()
+        self.abort_note = None
+        self._confirm = None
         if st != SeqState.IDLE:
             await asyncio.to_thread(self._write, "CMD", Cmd.RESET)
             await self._await_state(SeqState.IDLE)
         self._events.log("seq_reset")
+        if self.on_finished is not None:
+            self.on_finished()
 
     async def watch_terminal(self) -> None:
         """Stop the heartbeat once the sequence reaches a terminal state.
@@ -268,11 +372,14 @@ class SequencerService:
         """
         if self._heartbeat.running:
             st = await asyncio.to_thread(self.state)
+            await self._watch_confirm(st)
             if st in (SeqState.DONE, SeqState.ABORTED, SeqState.FAULT, SeqState.IDLE):
                 await self._heartbeat.stop()
                 self.redlines.disarm()
-                if st in (SeqState.ABORTED, SeqState.FAULT):
+                if st != SeqState.IDLE:
                     self._events.log("seq_terminal", state=st.name, error=self.error().name)
+                if self.on_finished is not None:
+                    self.on_finished()
 
     async def shutdown(self) -> None:
         await self._heartbeat.stop()

@@ -21,6 +21,7 @@ from fastapi import FastAPI
 
 from tbctl.config.loader import ConfigBundle, ConfigError, load_config_dir
 from tbctl.services.acquisition import AcquisitionService
+from tbctl.services.autorecord import AutoRecord
 from tbctl.services.events import EventLog
 from tbctl.services.manual_control import ManualControl
 from tbctl.services.recorder import Recorder
@@ -50,6 +51,7 @@ class NodeContext:
     acq: AcquisitionService
     events: EventLog
     recorder: Recorder
+    auto_record: AutoRecord
     sequencer: SequencerService
     manual: ManualControl
     device_mgr: object  # DeviceManager
@@ -89,6 +91,9 @@ def build_context(
     recorder = Recorder(chmap, bundle.channels.sha256, acq, data_dir, _git_hash())
     events.add_sink(recorder.on_event)
     sequencer = SequencerService(bundle, iface, acq, events)
+    auto_record = AutoRecord(recorder, events)
+    sequencer.on_armed = auto_record.on_armed
+    sequencer.on_finished = auto_record.on_finished
     manual = ManualControl(chmap, iface, events)
     device_mgr = DeviceManager(
         chmap, iface, acq, events, mode, bundle.sim.model if bundle.sim else None
@@ -100,6 +105,7 @@ def build_context(
         acq=acq,
         events=events,
         recorder=recorder,
+        auto_record=auto_record,
         sequencer=sequencer,
         manual=manual,
         sim=sim,
@@ -129,6 +135,7 @@ def build_context(
         power-cycles a bus-powered T7, which only restarts sequencer.lua if a
         script was saved to flash."""
         from tbctl.hw.registers_gen import INTERP_VERSION, REG_NAME
+        from tbctl.seqtable import MIN_INTERP_VERSION
 
         events.log(
             "stream_restart",
@@ -141,7 +148,7 @@ def build_context(
         except Exception as e:
             log.error("interp_version check after stream restart failed: %s", e)
             return
-        if v != INTERP_VERSION:
+        if not MIN_INTERP_VERSION <= v <= INTERP_VERSION:
             log.error(
                 "sequencer.lua not running after stream restart (interp_version %d, "
                 "expected %d): run `tbctl deploy-lua` before sequencing",
@@ -215,6 +222,7 @@ def build_app(ctx: NodeContext) -> FastAPI:
             yield
         finally:
             await ctx.sequencer.shutdown()
+            await ctx.auto_record.shutdown()
             if ctx.recorder.active:
                 await ctx.recorder.stop_run()
             remove_sink()

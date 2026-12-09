@@ -34,10 +34,18 @@ export function eventText(e: Ev): string {
       return `Abort condition ${abortCauseText(e)}`;
     case "abort_set_changed":
       return `Abort set ${s("set")} ${e.active ? "active" : "off"}`;
+    case "confirm_requested":
+      return `Waiting for confirmation: ${s("text")}`;
+    case "seq_confirmed":
+      return `Confirmed: ${s("text")}${e.waited_s != null ? ` (after ${Number(e.waited_s).toFixed(1)} s)` : ""}`;
+    case "confirm_timeout":
+      return `No confirmation within ${s("timeout_s")} s: ${s("text")}`;
     case "run_started":
-      return `Recording ${s("name")} started`;
+      return e.auto ? `Recording started automatically (${s("name")})` : `Recording ${s("name")} started`;
     case "run_stopped":
-      return "Recording stopped";
+      return e.auto ? "Recording stopped automatically" : "Recording stopped";
+    case "auto_record_failed":
+      return `Recording could not start: ${s("error")}`;
     case "note":
       return `Note: ${s("text")}`;
     case "checklist_item":

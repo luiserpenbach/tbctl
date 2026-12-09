@@ -7,6 +7,7 @@ import { ChecklistPanel } from "./panels/ChecklistPanel";
 import { PidPanel } from "./panels/PidPanel";
 import { RawTablePanel } from "./panels/RawTablePanel";
 import { SequencePanel } from "./panels/SequencePanel";
+import { ReadoutPanel } from "./panels/ReadoutPanel";
 import { SimPanel } from "./panels/SimPanel";
 import { TimeseriesPanel } from "./panels/TimeseriesPanel";
 import { ValueTablePanel } from "./panels/ValueTablePanel";
@@ -26,6 +27,7 @@ export const PANEL_TITLES: Record<PanelConfig["type"], string> = {
   pid: "Control Diagram",
   checklist_panel: "Checklist",
   xy: "XY Plot",
+  readout: "Readouts",
 };
 
 // dashboards saved before the recorder moved into the status bar may still
@@ -54,6 +56,8 @@ function PanelBody({ panel }: { panel: PanelConfig }) {
       return <ChecklistPanel />;
     case "xy":
       return <XYPanel panel={panel} />;
+    case "readout":
+      return <ReadoutPanel panel={panel} />;
   }
 }
 

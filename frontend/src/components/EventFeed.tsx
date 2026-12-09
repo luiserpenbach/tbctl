@@ -10,6 +10,7 @@ const ALARM_EVENTS = new Set([
   "seq_load_failed",
   "seq_verify_failed",
   "redline_tripped",
+  "confirm_timeout",
   "lua_not_running",
 ]);
 // a normal end of a sequence is not an alarm

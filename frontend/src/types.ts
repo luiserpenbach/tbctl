@@ -21,18 +21,29 @@ export const isReadable = (c: ChannelInfo) =>
 
 /** An abort condition that tripped: which channel, its value, and the limit it left. */
 export type AbortCause = {
-  tag: string;
-  value: number;
+  tag?: string;
+  value?: number;
   /** e.g. "max 28" */
-  limit: string;
+  limit?: string;
   persist_ms?: number;
   /** abort set the limit belongs to, null for an always-active limit */
-  set: string | null;
-}
+  set?: string | null;
+  /** set instead of a limit when the node aborted for another reason (no confirmation in time) */
+  text?: string;
+};
 
 /** One line for the operator, e.g. "Steady-Engine: pressure.chamber = 31.2 (max 28)". */
 export const abortCauseText = (c: { [k: string]: unknown }) =>
-  `${c.set ? `${c.set}: ` : ""}${c.tag} = ${c.value} (${c.limit})`;
+  c.text ? String(c.text) : `${c.set ? `${c.set}: ` : ""}${c.tag} = ${c.value} (${c.limit})`;
+
+/** The confirmation a running sequence is waiting for. */
+export interface ConfirmStatus {
+  /** 1-based number of the step that waits */
+  step: number;
+  text: string;
+  timeout_s: number;
+  waited_s: number;
+}
 
 const SEQ_ERROR_TEXT: Record<string, string> = {
   HB_TIMEOUT: "heartbeat from the node lost",
@@ -65,9 +76,10 @@ export interface NodeStatus {
     /** named abort sets that are active right now, besides the always-active limits */
     abort_sets?: string[];
     abort_cause?: AbortCause | null;
+    confirm?: ConfirmStatus | null;
   };
   acquisition: { running: boolean; scan_rate_hz: number; sample_count: number };
-  recording: { active: boolean; run_id: string | null; t_start: number | null };
+  recording: { active: boolean; run_id: string | null; t_start: number | null; auto?: boolean };
   control_enabled: boolean;
   checklist: { name: string; total: number; checked: number } | null;
   outputs: Record<string, string>;
@@ -90,6 +102,8 @@ export interface SeqStatusMsg {
   abort_sets?: string[];
   /** the abort condition that stopped the last run, null after a manual abort */
   abort_cause?: AbortCause | null;
+  /** set while the sequence waits for the operator to confirm a step */
+  confirm?: ConfirmStatus | null;
 }
 
 export interface FrameMsg {
@@ -129,7 +143,8 @@ export interface PanelConfig {
     | "sim_panel"
     | "pid"
     | "checklist_panel"
-    | "xy";
+    | "xy"
+    | "readout";
   x: number;
   y: number;
   w: number;

@@ -37,6 +37,12 @@ from tbctl.crc import crc16_ccitt_false
 from tbctl.hw.registers_gen import HEADER_BYTES, MAX_STEPS, STEP_BYTES, TRAILER_BYTES
 
 WORD_MASK = 0x3FFFFF  # 22-bit output word; must match config.models.OUTPUT_WORD_MASK
+# Bit 22 of a main-table step word (interp_version 3): the device waits
+# before this step until the host sends CMD CONTINUE (a confirmation step).
+HOLD_FLAG = 0x400000
+# Oldest sequencer.lua this host still drives. A version 2 script runs every
+# sequence without a confirmation step; it rejects a table that has one.
+MIN_INTERP_VERSION = 2
 
 _HEADER = struct.Struct("<HHIIHI")
 _STEP = struct.Struct("<II")
@@ -55,6 +61,11 @@ class TableFormatError(Exception):
 class Step:
     t_ms: int  # u32 offset from FIRE (main) or abort start (abort)
     dio_word: int  # 22-bit full output state (u32 on the wire)
+    hold: bool = False  # wait for CMD CONTINUE before this step (main table only)
+
+    @property
+    def wire_word(self) -> int:
+        return self.dio_word | (HOLD_FLAG if self.hold else 0)
 
     def __post_init__(self) -> None:
         if not 0 <= self.t_ms <= 0xFFFFFFFF:
@@ -87,6 +98,8 @@ class StepTable:
             for prev, cur in itertools.pairwise(steps):
                 if cur.t_ms < prev.t_ms:
                     raise TableFormatError(f"{what}: step times not monotonic")
+        if any(s.hold for s in self.abort):
+            raise TableFormatError("abort: a step cannot wait for confirmation")
         if self.igniter_guard_ms and not self.igniter_mask:
             raise TableFormatError("igniter_guard_ms set but igniter_mask empty")
 
@@ -104,7 +117,7 @@ class StepTable:
                 self.igniter_mask,
             )
         ]
-        parts += [_STEP.pack(s.t_ms, s.dio_word) for s in (*self.steps, *self.abort)]
+        parts += [_STEP.pack(s.t_ms, s.wire_word) for s in (*self.steps, *self.abort)]
         return b"".join(parts)
 
     @property
@@ -144,7 +157,7 @@ class StepTable:
             out = []
             for i in range(count):
                 t_ms, word = _STEP.unpack_from(raw, offset + i * STEP_BYTES)
-                out.append(Step(t_ms, word))
+                out.append(Step(t_ms, word & ~HOLD_FLAG, bool(word & HOLD_FLAG)))
             return tuple(out)
 
         steps = read_steps(HEADER_BYTES, n_steps)

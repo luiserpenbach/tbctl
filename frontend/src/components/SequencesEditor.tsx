@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { BoundCfg, SequenceConfig, SequenceInfo, TimelineData, ValidateOk } from "../api";
 import { fetchSequenceConfig, fetchSequences, saveSequence, validateSequence } from "../api";
 import { useStore } from "../store";
@@ -31,6 +31,122 @@ const UNSET = "";
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 type Step = SequenceConfig["steps"][number];
+type Vars = Record<string, number>; // seconds
+
+// Variables. A step with `wait: name` sits exactly that variable's time after
+// the step before it. The document still keeps resolved times, so after any
+// change the times are rebuilt from the waits: variable waits take the
+// variable's value, all other waits stay as they are.
+const VAR_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
+function applyVars(list: Step[], vars: Vars): Step[] {
+  let prevOld = 0;
+  let prevNew = 0;
+  return list.map((s) => {
+    const old = s.t - prevOld;
+    prevOld = s.t;
+    prevNew = r3(prevNew + (s.wait != null && s.wait in vars ? vars[s.wait] : old));
+    return prevNew === s.t ? s : { ...s, t: prevNew };
+  });
+}
+const withoutWait = (s: Step): Step => {
+  const { wait: _w, ...rest } = s;
+  return rest;
+};
+// rename (to = new name) or remove (to = null) a variable in the steps
+const retarget = (list: Step[], from: string, to: string | null): Step[] =>
+  list.map((s) => (s.wait !== from ? s : to == null ? withoutWait(s) : { ...s, wait: to }));
+
+function VarRow({
+  name,
+  ms,
+  uses,
+  taken,
+  onRename,
+  onValue,
+  onRemove,
+}: {
+  name: string;
+  ms: number;
+  uses: number;
+  taken: (n: string) => boolean;
+  onRename: (n: string) => void;
+  onValue: (ms: number) => void;
+  onRemove: () => void;
+}) {
+  const [text, setText] = useState(name);
+  useEffect(() => setText(name), [name]);
+  const bad = text !== name && (!VAR_NAME_RE.test(text) || taken(text));
+  const commit = () => {
+    if (text === name) return;
+    if (bad) setText(name);
+    else onRename(text);
+  };
+  return (
+    <tr>
+      <td>
+        <input
+          className={`modal-input var-name${bad ? " bad" : ""}`}
+          value={text}
+          spellCheck={false}
+          aria-label="Variable name"
+          title="Letters, digits and _ ; starts with a letter"
+          onChange={(e) => setText(e.target.value.replace(/\s+/g, "_"))}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        />
+      </td>
+      <td className="var-val">
+        <WaitInput ms={ms} onCommit={onValue} />
+        <span>ms</span>
+      </td>
+      <td className="var-uses">{uses === 0 ? "not used yet" : `${uses} wait${uses > 1 ? "s" : ""}`}</td>
+      <td className="var-x">
+        <button
+          className="panel-btn danger"
+          title={uses ? "Delete (the waits keep their current time)" : "Delete"}
+          onClick={onRemove}
+        >
+          <IcoX />
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function VariablesTable({
+  vars,
+  uses,
+  onChange,
+  onRename,
+  onRemove,
+}: {
+  vars: Vars;
+  uses: (name: string) => number;
+  onChange: (vars: Vars) => void;
+  onRename: (from: string, to: string) => void;
+  onRemove: (name: string) => void;
+}) {
+  const names = Object.keys(vars);
+  if (names.length === 0) return null;
+  return (
+    <table className="var-table">
+      <tbody>
+        {names.map((n) => (
+          <VarRow
+            key={n}
+            name={n}
+            ms={Math.round(vars[n] * 1000)}
+            uses={uses(n)}
+            taken={(x) => x in vars}
+            onRename={(to) => onRename(n, to)}
+            onValue={(ms) => onChange({ ...vars, [n]: ms / 1000 })}
+            onRemove={() => onRemove(n)}
+          />
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 const activeWord = (o?: ChannelInfo) => (o?.kind === "igniter" ? "on" : "open");
 const idleWord = (o?: ChannelInfo) => (o?.kind === "igniter" ? "off" : "close");
@@ -70,6 +186,12 @@ const IcoX = () => (
     <path d="M6 6l12 12M18 6L6 18" />
   </svg>
 );
+const IcoCheck = () => (
+  <svg {...ico}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M8.5 12.2l2.4 2.4 4.6-5" />
+  </svg>
+);
 const IcoClock = () => (
   <svg {...ico}>
     <circle cx="12" cy="12" r="8.5" />
@@ -80,7 +202,17 @@ const IcoClock = () => (
 // Wait in whole milliseconds. While focused the field shows what is typed;
 // on leaving it shows the stored value again, so "03." reads back as 3.
 // `required`: a wait of 0 shows as an empty field that still has to be filled.
-function WaitInput({ ms, required, onCommit }: { ms: number; required?: boolean; onCommit: (ms: number) => void }) {
+function WaitInput({
+  ms,
+  required,
+  label = "Wait in milliseconds",
+  onCommit,
+}: {
+  ms: number;
+  required?: boolean;
+  label?: string;
+  onCommit: (ms: number) => void;
+}) {
   const [text, setText] = useState<string | null>(null); // null = not being edited
   const shown = required && ms === 0 ? "" : String(ms);
   return (
@@ -89,7 +221,7 @@ function WaitInput({ ms, required, onCommit }: { ms: number; required?: boolean;
       step="100"
       min="0"
       placeholder="?"
-      aria-label="Wait in milliseconds"
+      aria-label={label}
       value={text ?? shown}
       onFocus={() => setText(shown)}
       onChange={(e) => {
@@ -112,14 +244,22 @@ function StepList({
   steps,
   outputs,
   sets,
-  onChange,
+  vars = {},
+  onChange: emit,
 }: {
   steps: Step[];
   outputs: ChannelInfo[];
   /** names of the abort sets a step may activate; undefined = not offered */
   sets?: string[];
+  /** sequence variables (seconds) a wait can use */
+  vars?: Vars;
   onChange: (steps: Step[]) => void;
 }) {
+  // every change goes through here, so variable waits always hold their value
+  const onChange = (list: Step[]) => emit(applyVars(list, vars));
+  const varNames = Object.keys(vars);
+  const bindWait = (i: number, name: string) =>
+    onChange(steps.map((s, j) => (j !== i ? s : name ? { ...s, wait: name } : withoutWait(s))));
   const byTag = useMemo(() => new Map(outputs.map((o) => [o.tag, o])), [outputs]);
   const optLabel = (o: ChannelInfo) => (o.name ? `${o.name}  (${shortTag(o.tag)})` : shortTag(o.tag));
 
@@ -145,7 +285,7 @@ function StepList({
   // removing a wait pulls the later steps forward; two steps without a wait
   // between them happen at the same time, so they become one step
   const dropWait = (i: number) => {
-    const moved = shiftFrom(steps, i, -gap(i));
+    const moved = shiftFrom(steps, i, -gap(i)).map((s, j) => (j === i ? withoutWait(s) : s));
     if (i === 0) return onChange(moved);
     moved[i - 1] = {
       ...moved[i - 1],
@@ -159,10 +299,63 @@ function StepList({
     const j = i + d;
     if (j < 0 || j >= steps.length) return;
     const next = steps.map((s) => ({ ...s }));
-    next[i] = { ...steps[j], t: steps[i].t };
-    next[j] = { ...steps[i], t: steps[j].t };
+    // the step bodies swap; the waits (and their variables) stay in place
+    const body = (from: Step, at: Step): Step => ({
+      ...withoutWait(from),
+      t: at.t,
+      ...(at.wait != null ? { wait: at.wait } : {}),
+    });
+    next[i] = body(steps[j], steps[i]);
+    next[j] = body(steps[i], steps[j]);
     onChange(next);
   };
+  // Selection: click a step's number to select it, Shift+click another to
+  // select everything in between. A selected block can be duplicated in one
+  // go (pulses, multi-burn).
+  const [picked, setPicked] = useState<[number, number] | null>(null);
+  const anchor = useRef<number | null>(null);
+  const range = picked && picked[1] < steps.length ? picked : null;
+  const pick = (i: number, ev: MouseEvent) => {
+    if (ev.shiftKey && anchor.current != null && anchor.current < steps.length) {
+      setPicked([Math.min(anchor.current, i), Math.max(anchor.current, i)]);
+    } else if (range && range[0] === i && range[1] === i) {
+      anchor.current = null;
+      setPicked(null);
+    } else {
+      anchor.current = i;
+      setPicked([i, i]);
+    }
+  };
+  // The copy goes right after the block with the same waits inside it; the
+  // wait before the copy equals the wait before the block. Later steps move
+  // back by the length of the copy. The copy becomes the selection, so
+  // pressing Duplicate again adds one more repeat.
+  const duplicateRange = () => {
+    if (!range) return;
+    const [a, b] = range;
+    const offset = r3(steps[b].t - steps[a].t + gap(a));
+    const copies = steps.slice(a, b + 1).map((s) => ({
+      ...s,
+      set: { ...s.set },
+      ...(s.abort_sets ? { abort_sets: { ...s.abort_sets } } : {}),
+      t: r3(s.t + offset),
+    }));
+    const moved = shiftFrom(steps, b + 1, offset);
+    onChange([...moved.slice(0, b + 1), ...copies, ...moved.slice(b + 1)]);
+    anchor.current = b + 1;
+    setPicked([b + 1, b + 1 + (b - a)]);
+  };
+  // Confirmation: the sequence waits before the step until the operator
+  // confirms on the dashboard. Without one in time the node aborts.
+  const setConfirm = (i: number, c: Step["confirm"] | null) =>
+    onChange(
+      steps.map((s, j) => {
+        if (j !== i) return s;
+        const { confirm: _c, ...rest } = s;
+        return c ? { ...rest, confirm: c } : rest;
+      }),
+    );
+  const firstConfirm = steps.findIndex((s) => s.confirm);
   const setSet = (i: number, set: Step["set"]) =>
     onChange(steps.map((s, j) => (j === i ? { ...s, set } : s)));
   const setValue = (i: number, tag: string, v: string) => setSet(i, { ...steps[i].set, [tag]: v });
@@ -238,6 +431,27 @@ function StepList({
 
   return (
     <div className="step-list">
+      {range && (
+        <div className="step-selbar">
+          <span>
+            {range[0] === range[1]
+              ? `Step ${range[0] + 1} selected`
+              : `Steps ${range[0] + 1}–${range[1] + 1} selected`}
+          </span>
+          <span className="sq-hint">Shift+click another step number to select a range</span>
+          <button
+            className="btn"
+            disabled={steps.length + (range[1] - range[0] + 1) > MAX_STEPS}
+            title="Repeat the selected steps right after them, with the same waits"
+            onClick={duplicateRange}
+          >
+            <IcoCopy /> Duplicate
+          </button>
+          <button className="btn" onClick={() => setPicked(null)}>
+            Clear
+          </button>
+        </div>
+      )}
       {steps.map((s, i) => {
         const g = gap(i);
         const entries = Object.entries(s.set);
@@ -253,8 +467,31 @@ function StepList({
                 <span className="step-wait-pill">
                   <IcoClock />
                   <span>Wait</span>
-                  <WaitInput ms={Math.round(g * 1000)} required={i > 0} onCommit={(ms) => setGap(i, ms / 1000)} />
+                  {s.wait != null ? (
+                    <b className="step-wait-fixed" title="Set by the variable. Change it under Variables">
+                      {Math.round(g * 1000)}
+                    </b>
+                  ) : (
+                    <WaitInput ms={Math.round(g * 1000)} required={i > 0} onCommit={(ms) => setGap(i, ms / 1000)} />
+                  )}
                   <span>ms</span>
+                  {(varNames.length > 0 || s.wait != null) && (
+                    <select
+                      className={`step-wait-var${s.wait != null ? " on" : ""}`}
+                      value={s.wait ?? ""}
+                      title="Take this wait from a variable"
+                      aria-label="Variable for this wait"
+                      onChange={(e) => bindWait(i, e.target.value)}
+                    >
+                      <option value="">{s.wait != null ? "Fixed time" : "Variable…"}</option>
+                      {s.wait != null && !(s.wait in vars) && <option value={s.wait}>{s.wait} (missing)</option>}
+                      {varNames.map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </span>
                 {tight && (
                   <span className="step-warn">{g === 0 ? "Enter a wait time" : "At least 2 ms between steps"}</span>
@@ -268,12 +505,49 @@ function StepList({
                 </button>
               </div>
             )}
-            <div className="step-card">
-              <div className="step-head">
+            {s.confirm && (
+              <div className={`step-wait step-confirm${s.confirm.text.trim() ? "" : " bad"}`}>
+                <span className="step-wait-pill">
+                  <IcoCheck />
+                  <span>Wait for confirmation</span>
+                  <input
+                    type="text"
+                    className="step-confirm-text"
+                    placeholder="What the operator confirms"
+                    aria-label="What the operator confirms"
+                    maxLength={80}
+                    value={s.confirm.text}
+                    onChange={(e) => setConfirm(i, { ...s.confirm!, text: e.target.value })}
+                  />
+                  <span>abort after</span>
+                  <WaitInput
+                    ms={s.confirm.timeout_s}
+                    label="Abort after seconds without confirmation"
+                    onCommit={(v) => setConfirm(i, { ...s.confirm!, timeout_s: Math.min(3600, Math.max(1, v)) })}
+                  />
+                  <span>s</span>
+                </span>
+                {!s.confirm.text.trim() && <span className="step-warn">Enter what to confirm</span>}
+                <button className="step-wait-x" title="Remove the confirmation" onClick={() => setConfirm(i, null)}>
+                  <IcoX />
+                </button>
+              </div>
+            )}
+            <div className={`step-card${range && i >= range[0] && i <= range[1] ? " selected" : ""}`}>
+              <div
+                className="step-head"
+                title="Click to select, Shift+click to select a range"
+                onClick={(ev) => pick(i, ev)}
+              >
                 <span className="step-num">{i + 1}</span>
                 <span className="step-time" title="Time from start, follows from the waits above">
                   T+{s.t.toFixed(3)} s
                 </span>
+                {firstConfirm >= 0 && i >= firstConfirm && (
+                  <span className="step-time-note" title="The time a confirmation takes is added">
+                    + confirmation
+                  </span>
+                )}
               </div>
               <div className="step-actions">
                 {entries.map(([tag, v]) => {
@@ -403,6 +677,15 @@ function StepList({
                       onClick={() => addSetRow(i, freeSets[0])}
                     >
                       + Abort conditions
+                    </button>
+                  )}
+                  {sets && !s.confirm && (
+                    <button
+                      className="step-link"
+                      title="Wait before this step until the operator confirms on the dashboard"
+                      onClick={() => setConfirm(i, { text: "", timeout_s: 60 })}
+                    >
+                      + Confirmation
                     </button>
                   )}
                   {UNSET in s.set && <span className="step-warn">Select a component</span>}
@@ -836,6 +1119,17 @@ export function SequencesEditor() {
     if (!cfg) return;
     setCfg(noCap({ ...cfg, ...patch }));
     setDirty(true);
+  };
+
+  const vars: Vars = cfg?.variables ?? {};
+  // new variable values re-time every step that waits on one
+  const setVars = (next: Vars, fix: (l: Step[]) => Step[] = (l) => l) => {
+    if (!cfg) return;
+    upd({
+      variables: next,
+      steps: applyVars(fix(cfg.steps), next),
+      abort: applyVars(fix(cfg.abort), next),
+    });
   };
 
   const doSave = async (name: string) => {
@@ -1280,6 +1574,39 @@ export function SequencesEditor() {
                 </div>
               </Section>
 
+              <Section
+                title="Variables"
+                hint="Times you change often, like an ox lead. Pick one as a wait in the steps, then change it here."
+                action={
+                  <button
+                    className="btn sq-add"
+                    onClick={() => {
+                      let n = 1;
+                      while (`var_${n}` in vars) n++;
+                      setVars({ ...vars, [`var_${n}`]: 0.1 });
+                    }}
+                  >
+                    + Variable
+                  </button>
+                }
+              >
+                <VariablesTable
+                  vars={vars}
+                  uses={(n) => [...cfg.steps, ...cfg.abort].filter((s) => s.wait === n).length}
+                  onChange={setVars}
+                  onRename={(from, to) =>
+                    setVars(
+                      Object.fromEntries(Object.entries(vars).map(([k, v]) => [k === from ? to : k, v])),
+                      (l) => retarget(l, from, to),
+                    )
+                  }
+                  onRemove={(name) => {
+                    const { [name]: _gone, ...rest } = vars;
+                    setVars(rest, (l) => retarget(l, name, null));
+                  }}
+                />
+              </Section>
+
               <div className="sq-tabs" role="tablist">
                 {TABS.map((t) => (
                   <button
@@ -1305,6 +1632,7 @@ export function SequencesEditor() {
                     steps={cfg.steps}
                     outputs={outputs}
                     sets={setNames}
+                    vars={vars}
                     onChange={(steps) => upd({ steps })}
                   />
                 </div>
@@ -1315,7 +1643,7 @@ export function SequencesEditor() {
                   <div className="sq-panel-head">
                     <span className="sq-hint">Runs on abort, from any point of the sequence.</span>
                   </div>
-                  <StepList steps={cfg.abort} outputs={outputs} onChange={(abort) => upd({ abort })} />
+                  <StepList steps={cfg.abort} outputs={outputs} vars={vars} onChange={(abort) => upd({ abort })} />
                 </div>
               )}
 

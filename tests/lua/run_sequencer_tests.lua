@@ -22,10 +22,10 @@ local AKEY = {
   e = "ADDR_ERROR_CODE",
   v = "ADDR_INTERP_VERSION",
   m = "ADDR_ELAPSED_MS",
+  w = "ADDR_HOLD",
   f = "ADDR_FIFO_DATA",
   p = "ADDR_FIFO_ALLOCATE",
   b = "ADDR_FIFO_BYTES_IN",
-  y = "ADDR_FIFO_EMPTY",
   d = "ADDR_DIO_STATE",
   i = "ADDR_DIO_INHIBIT",
   o = "ADDR_DIO_DIRECTION",
@@ -36,17 +36,11 @@ local KKEY = {
   v = "INTERP_VERSION",
   m = "ARM_MAGIC",
   h = "DEFAULT_HB_TIMEOUT_MS",
-  g = "DEFAULT_IGNITER_GUARD_MS",
   k = "TICK_MS",
   s = "MAX_STEPS",
-  p = "MIN_STEP_SPACING_MS",
-  b = "STEP_BYTES",
-  e = "HEADER_BYTES",
-  r = "TRAILER_BYTES",
-  a = "ALLOCATE_BYTES",
 }
 local C = {
-  CMD_NOP = 0, CMD_LOAD = 1, CMD_ARM = 2, CMD_FIRE = 3, CMD_ABORT = 4, CMD_RESET = 5,
+  CMD_NOP = 0, CMD_LOAD = 1, CMD_ARM = 2, CMD_FIRE = 3, CMD_ABORT = 4, CMD_RESET = 5, CMD_CONTINUE = 6,
   ST_IDLE = 0, ST_LOADED = 1, ST_ARMED = 2, ST_RUNNING = 3, ST_DONE = 4,
   ST_ABORTING = 5, ST_ABORTED = 6, ST_FAULT = 7,
   ERR_NONE = 0, ERR_HB_TIMEOUT = 1, ERR_HOST_ABORT = 2, ERR_BAD_TABLE = 3,
@@ -75,6 +69,7 @@ for line in io.lines("lua/gen/registers_gen.lua") do
   end
 end
 assert(C.ADDR_CMD and C.ADDR_STATE and C.ARM_MAGIC, "failed to parse generated header")
+C.ALLOCATE_BYTES = 1620 -- shared/registers.yaml fifo.table_upload.allocate_bytes (host side only)
 
 -- ------------------------------------------------------------------- shims
 local regs = {}          -- addr -> value
@@ -491,9 +486,12 @@ step(200)
 check(#dac_writes == dac_from - 1, "inhibited DACs are never written")
 cmd(C.CMD_RESET)
 
--- word above 22 bits -> FAULT
-load_table({ steps = { { 0, 0x400000 } }, abort = { { 0, SAFE } } })
-check(getreg(C.ADDR_STATE) == C.ST_FAULT, "word >= 2^22 rejected -> FAULT")
+-- word above the hold flag (bit 22) -> FAULT; the flag is main-table only
+load_table({ steps = { { 0, 0x800000 } }, abort = { { 0, SAFE } } })
+check(getreg(C.ADDR_STATE) == C.ST_FAULT, "word >= 2^23 rejected -> FAULT")
+cmd(C.CMD_RESET)
+load_table({ steps = { { 0, SAFE } }, abort = { { 0, 0x400000 } } })
+check(getreg(C.ADDR_STATE) == C.ST_FAULT, "hold flag in the abort table rejected -> FAULT")
 cmd(C.CMD_RESET)
 
 -- igniter on a DAC line: guard forces only that bit off
@@ -510,5 +508,129 @@ check(getreg(C.ADDR_ERROR_CODE) == C.ERR_IGNITER_GUARD, "DAC igniter guard trips
 local d0g = dac_at(C.ADDR_DAC0)
 check(d0g[#d0g] == 0, "DAC igniter forced to 0 V")
 cmd(C.CMD_RESET)
+
+-- ---------------------------------------------------------------------------
+-- Hold (interp 3): bit 22 of a main step = wait before it for CMD CONTINUE
+-- ---------------------------------------------------------------------------
+local HOLD = 0x400000
+local function run(n) -- n single ticks with a heartbeat every 100 ms
+  for i = 1, n do
+    step(1)
+    if i % 100 == 0 then beat() end
+  end
+end
+local function last_dio() return dio_writes[#dio_writes] end
+local HOLD_SEQ = {
+  steps = { { 0, 0x0001 }, { 50, HOLD + 0x0003 }, { 100, SAFE } },
+  abort = { { 0, SAFE }, { 20, SAFE } },
+  guard = 2000, mask = 0x0040,
+}
+
+load_table(HOLD_SEQ)
+check(getreg(C.ADDR_STATE) == C.ST_LOADED, "table with a hold step loads")
+do_arm(500)
+cmd(C.CMD_FIRE)
+check(getreg(C.ADDR_HOLD) == 0, "not holding at FIRE")
+run(40)
+cmd(C.CMD_CONTINUE)
+check(getreg(C.ADDR_HOLD) == 0, "CONTINUE before the hold is ignored")
+run(30)
+check(getreg(C.ADDR_HOLD) == 2, "HOLD publishes the waiting step")
+check(getreg(C.ADDR_STATE) == C.ST_RUNNING, "still RUNNING while held")
+check(last_dio().value == 0x0001, "held step is not applied")
+check(getreg(C.ADDR_CUR_STEP) == 2, "CUR_STEP stays on the held step")
+run(1500)
+check(getreg(C.ADDR_STATE) == C.ST_RUNNING and getreg(C.ADDR_HOLD) == 2, "hold lasts as long as it takes")
+check(last_dio().value == 0x0001, "outputs unchanged during the hold")
+check(getreg(C.ADDR_ELAPSED_MS) >= 1500, "the clock keeps running during the hold")
+cmd(C.CMD_CONTINUE)
+check(getreg(C.ADDR_HOLD) == 0, "CONTINUE clears HOLD")
+check(last_dio().value == 0x0003, "held step applied on CONTINUE")
+local released = last_dio().tick
+run(49)
+check(last_dio().value == 0x0003, "next step not early after the hold")
+step(1)
+check(last_dio().value == SAFE and last_dio().tick == released + 50,
+  "later steps keep their spacing after the hold")
+check(getreg(C.ADDR_STATE) == C.ST_DONE, "sequence with a hold completes")
+cmd(C.CMD_RESET)
+
+-- a slow host: catch-up batches never run past a hold
+load_table(HOLD_SEQ)
+do_arm(500)
+cmd(C.CMD_FIRE)
+for i = 1, 4 do step(200); beat() end
+check(getreg(C.ADDR_HOLD) == 2 and last_dio().value == 0x0001, "tick batch stops at the hold")
+cmd(C.CMD_ABORT)
+check(getreg(C.ADDR_HOLD) == 0, "abort clears HOLD")
+step(30)
+check(getreg(C.ADDR_STATE) == C.ST_ABORTED and last_dio().value == SAFE, "abort from a hold ends safe")
+check(getreg(C.ADDR_ERROR_CODE) == C.ERR_HOST_ABORT, "abort from a hold: ERR_HOST_ABORT")
+cmd(C.CMD_RESET)
+
+-- heartbeat loss while held -> abort
+load_table(HOLD_SEQ)
+do_arm(500)
+cmd(C.CMD_FIRE)
+run(100)
+check(getreg(C.ADDR_HOLD) == 2, "holding before hb loss")
+for i = 1, 600 do step(1) end
+check(getreg(C.ADDR_ERROR_CODE) == C.ERR_HB_TIMEOUT, "hb loss while held -> ERR_HB_TIMEOUT")
+step(100)
+check(getreg(C.ADDR_STATE) == C.ST_ABORTED and getreg(C.ADDR_HOLD) == 0, "hb loss while held ends ABORTED")
+cmd(C.CMD_RESET)
+
+-- the igniter guard keeps counting while held
+load_table({
+  steps = { { 0, 0x0040 }, { 20, HOLD + 0x0000 } },
+  abort = { { 0, SAFE } },
+  guard = 100, mask = 0x0040,
+})
+do_arm(500)
+cmd(C.CMD_FIRE)
+run(150)
+check(getreg(C.ADDR_ERROR_CODE) == C.ERR_IGNITER_GUARD, "igniter guard trips during a hold")
+step(10)
+check(getreg(C.ADDR_STATE) == C.ST_ABORTED, "guard trip during a hold ends ABORTED")
+cmd(C.CMD_RESET)
+
+-- hold on the first step, and two holds in one sequence
+load_table({
+  steps = { { 0, HOLD + 0x0001 }, { 30, HOLD + 0x0003 }, { 60, SAFE } },
+  abort = { { 0, SAFE } },
+})
+do_arm(500)
+local before_fire = #dio_writes
+cmd(C.CMD_FIRE)
+run(10)
+check(getreg(C.ADDR_HOLD) == 1, "hold on the first step")
+check(#dio_writes == before_fire, "nothing switched before the first confirmation")
+cmd(C.CMD_CONTINUE)
+check(last_dio().value == 0x0001, "first step applied on CONTINUE")
+local first = last_dio().tick
+run(40)
+check(getreg(C.ADDR_HOLD) == 2 and last_dio().value == 0x0001, "second hold reached")
+run(200)
+cmd(C.CMD_CONTINUE)
+check(last_dio().value == 0x0003, "second step applied on CONTINUE")
+local second = last_dio().tick
+check(second > first + 230, "second hold waited")
+run(30)
+check(last_dio().value == SAFE and last_dio().tick == second + 30, "delays add up over two holds")
+check(getreg(C.ADDR_STATE) == C.ST_DONE, "two-hold sequence completes")
+cmd(C.CMD_RESET)
+
+-- a re-run starts without the old delay
+load_table(HOLD_SEQ)
+do_arm(500)
+cmd(C.CMD_FIRE)
+run(48)
+check(last_dio().value == 0x0001 and getreg(C.ADDR_HOLD) == 0, "re-run: no stale delay or hold")
+run(5)
+check(getreg(C.ADDR_HOLD) == 2, "re-run: holds at the same step again")
+cmd(C.CMD_ABORT)
+step(30)
+cmd(C.CMD_RESET)
+check(getreg(C.ADDR_STATE) == C.ST_IDLE and getreg(C.ADDR_HOLD) == 0, "idle after the hold tests")
 
 print(string.format("lua sequencer: %d/%d checks OK (real sequencer.lua executed)", checks, checks))
