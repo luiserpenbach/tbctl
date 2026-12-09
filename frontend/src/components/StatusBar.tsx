@@ -84,12 +84,14 @@ const pad = (n: number, w = 2) => String(Math.floor(n)).padStart(w, "0");
 const hms = (s: number) => `${pad(s / 3600)}:${pad((s % 3600) / 60)}:${pad(s % 60)}`;
 const mmss = (ms: number) => `${pad(ms / 60000)}:${pad((ms % 60000) / 1000)}.${pad((ms % 1000) / 10)}`;
 
-const THEME_TITLES: Record<ThemePref, string> = {
-  light: "Theme: light",
-  system: "Theme: follow the system",
-  dark: "Theme: dark",
-  mono: "Theme: monochrome (focus) — black and white, green = open, red = alarm",
-};
+// name, one-line description and the two colours of the preview dot
+const THEMES: [ThemePref, string, string, string, string][] = [
+  ["system", "System", "Follows the computer: Light or Night Blue", "#f6f7f9", "#0d1014"],
+  ["light", "Light", "Bright, for daylight", "#ffffff", "#e6e9ee"],
+  ["dark", "Night Blue", "Dark with a blue tint", "#0d1014", "#1c232b"],
+  ["graphite", "Graphite", "Dark neutral grey", "#131314", "#282a2c"],
+  ["mono", "Minimal", "Black and white, green = open, red = alarm", "#000000", "#ffffff"],
+];
 
 const THEME_ICONS: Record<ThemePref, React.ReactNode> = {
   mono: (
@@ -115,27 +117,77 @@ const THEME_ICONS: Record<ThemePref, React.ReactNode> = {
       <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
     </svg>
   ),
+  graphite: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <path d="M4 10h16M10 10v10" />
+    </svg>
+  ),
 };
 
 function ThemeSwitch() {
   const [pref, setPref] = useState<ThemePref>(getThemePref);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const current = THEMES.find(([p]) => p === pref) ?? THEMES[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("pointerdown", away);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("pointerdown", away);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
   return (
-    <div className="theme-switch" role="group" aria-label="theme">
-      {(["light", "system", "dark", "mono"] as const).map((p) => (
-        <button
-          key={p}
-          type="button"
-          className={pref === p ? "active" : ""}
-          aria-pressed={pref === p}
-          title={THEME_TITLES[p]}
-          onClick={() => {
-            setThemePref(p);
-            setPref(p);
-          }}
-        >
-          {THEME_ICONS[p]}
-        </button>
-      ))}
+    <div className="theme-menu" ref={ref}>
+      <button
+        type="button"
+        className="theme-btn"
+        title="Theme"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {THEME_ICONS[pref]}
+        {current[1]}
+        <svg className="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div className="nav-pop" role="menu" aria-label="Theme">
+          {THEMES.map(([p, name, hint, a, b]) => (
+            <button
+              key={p}
+              type="button"
+              role="menuitemradio"
+              aria-checked={pref === p}
+              className={`nav-pop-item theme-opt ${pref === p ? "active" : ""}`}
+              onClick={() => {
+                setThemePref(p);
+                setPref(p);
+                setOpen(false);
+              }}
+            >
+              <span className="theme-swatch" style={{ "--sw-a": a, "--sw-b": b } as React.CSSProperties} />
+              <span className="theme-opt-text">
+                {name}
+                <small>{hint}</small>
+              </span>
+              {pref === p && (
+                <svg className="theme-opt-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m5 12 5 5 9-10" />
+                </svg>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

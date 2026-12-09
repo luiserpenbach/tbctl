@@ -251,7 +251,19 @@ export function SequencePanel() {
                 <tr key={i}>
                   <td className="t">T+{fmtT(st.t)} s</td>
                   <td>
-                    {Object.entries(st.set).length === 0 && <span className="dim">no change</span>}
+                    {Object.entries(st.set).length === 0 &&
+                      Object.keys(st.abort_sets ?? {}).length === 0 && (
+                        <span className="dim">no change</span>
+                      )}
+                    {Object.entries(st.abort_sets ?? {}).map(([name, a]) => (
+                      <span
+                        key={`a-${name}`}
+                        className={`seq-set ${a === "activate" ? "on" : ""}`}
+                        title="abort conditions switched by this step"
+                      >
+                        abort set {name} <b>{a}</b>
+                      </span>
+                    ))}
                     {Object.entries(st.set).map(([tag, v]) => (
                       <span key={tag} className={`seq-set ${v === "open" || v === "on" ? "on" : ""}`}>
                         {tag} <b>{v}</b>
@@ -262,7 +274,9 @@ export function SequencePanel() {
               ))}
             </tbody>
           </table>
-          {(preview.redlines.length > 0 || preview.preconditions.length > 0) && (
+          {(preview.redlines.length > 0 ||
+            preview.preconditions.length > 0 ||
+            Object.keys(preview.abort_sets ?? {}).length > 0) && (
             <div className="seq-report">
               {preview.preconditions.map((r) => (
                 <span key={`p-${r.tag}`} className="chip" title="must hold before arming">
@@ -276,6 +290,18 @@ export function SequencePanel() {
                   {bound(r)}
                 </span>
               ))}
+              {Object.entries(preview.abort_sets ?? {}).flatMap(([name, limits]) =>
+                limits.map((r) => (
+                  <span
+                    key={`s-${name}-${r.tag}`}
+                    className="chip"
+                    title={`aborts the sequence when violated while abort set "${name}" is activated`}
+                  >
+                    {name}: aborts if {r.tag} leaves
+                    {bound(r)}
+                  </span>
+                )),
+              )}
             </div>
           )}
         </div>

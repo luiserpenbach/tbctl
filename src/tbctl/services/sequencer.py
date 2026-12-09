@@ -221,8 +221,15 @@ class SequencerService:
         except Exception:
             await self._heartbeat.stop()
             raise
-        self.redlines.arm(seq_model.redlines)
-        self._events.log("seq_armed", sequence=self.loaded.name, redlines=len(seq_model.redlines))
+        self.redlines.arm(
+            seq_model.redlines, seq_model.abort_sets, seq_model.abort_set_schedule()
+        )
+        self._events.log(
+            "seq_armed",
+            sequence=self.loaded.name,
+            redlines=len(seq_model.redlines),
+            abort_sets=list(seq_model.abort_sets),
+        )
 
     async def fire(self, confirm: str) -> None:
         if self.loaded is None:
@@ -233,6 +240,7 @@ class SequencerService:
         if st != SeqState.ARMED:
             raise SequencerError(f"cannot fire from {st.name}")
         await asyncio.to_thread(self._write, "CMD", Cmd.FIRE)
+        self.redlines.start_run()  # abort-set switch times count from the FIRE command
         await self._await_state(SeqState.RUNNING, SeqState.DONE)
         seq_model = self._bundle.sequences[self.loaded.name].model
         self._events.log("seq_fired", sequence=self.loaded.name, test_type=seq_model.test_type)

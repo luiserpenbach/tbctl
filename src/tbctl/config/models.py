@@ -521,9 +521,11 @@ class ChannelMap(StrictModel):
 
 MAX_STEPS = 100  # = registers.yaml max_steps (T7 heap: 2x100 steps = 1620 B FIFO)
 MIN_STEP_SPACING_S = 0.002
+MAX_SEQUENCE_S = 600.0  # hard cap on the last step time of any sequence
 _EPS = 1e-9
 
 StepValue = Literal["open", "close", "on", "off"]
+AbortSetAction = Literal["activate", "deactivate"]
 
 # hopper-test-lab test types (TestType there); stamped on runs that fire the
 # sequence so the analysis side knows which kind of test it is.
@@ -546,7 +548,17 @@ class Precondition(StrictModel):
 
 class SeqStep(StrictModel):
     t: float = Field(ge=0)
-    set: dict[str, StepValue] = Field(min_length=1)
+    set: dict[str, StepValue] = {}
+    # Activate / deactivate named sets of abort conditions (see
+    # Sequence.abort_sets) from this step on. Host-side only: the device
+    # table gets the unchanged output word for a step that only does this.
+    abort_sets: dict[str, AbortSetAction] = {}
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> SeqStep:
+        if not self.set and not self.abort_sets:
+            raise ValueError("step needs `set` and/or `abort_sets`")
+        return self
 
 
 class Redline(StrictModel):
@@ -591,12 +603,27 @@ class Sequence(StrictModel):
     name: str
     description: str = ""
     test_type: TestType | None = None  # None = not a test (e.g. timing check)
-    max_duration_s: float = Field(gt=0, le=600)
+    # Optional per-sequence cap, kept so existing files still load. The editor
+    # no longer writes it; without it only MAX_SEQUENCE_S applies.
+    max_duration_s: float | None = Field(default=None, gt=0, le=MAX_SEQUENCE_S)
     preconditions: list[Precondition] = []
     steps: list[SeqStep] = Field(min_length=1)
     abort: list[SeqStep] = Field(min_length=1)
     allow_unsafe_end: bool = False
+    # Abort conditions that are watched from ARM until the sequence ends.
     redlines: list[Redline] = []
+    # Named sets of further abort conditions. Steps activate and deactivate
+    # them (`abort_sets` of a step); none is active before the first such
+    # step. `redlines` stay active in addition, whatever the sets.
+    abort_sets: dict[str, list[Redline]] = {}
+
+    @field_validator("abort_sets")
+    @classmethod
+    def _set_names(cls, v: dict[str, list[Redline]]) -> dict[str, list[Redline]]:
+        for name in v:
+            if not re.match(r"^[a-zA-Z0-9_\-]+$", name):
+                raise ValueError(f"abort set name {name!r} must be [a-zA-Z0-9_-]+")
+        return v
 
     @field_validator("name")
     @classmethod
@@ -607,9 +634,36 @@ class Sequence(StrictModel):
 
     @model_validator(mode="after")
     def _validate(self) -> Sequence:
-        _check_steps(self.steps, "steps", self.max_duration_s)
+        _check_steps(self.steps, "steps", self.max_duration_s or MAX_SEQUENCE_S)
         _check_steps(self.abort, "abort", None)
+        active: set[str] = set()
+        for i, step in enumerate(self.steps):
+            for name, action in step.abort_sets.items():
+                if name not in self.abort_sets:
+                    raise ValueError(f"steps[{i}]: abort set {name!r} is not defined")
+                if action == "activate":
+                    active.add(name)
+                elif name not in active:
+                    raise ValueError(
+                        f"steps[{i}]: abort set {name!r} cannot be deactivated here, "
+                        "no earlier step activated it"
+                    )
+                else:
+                    active.discard(name)
+        for i, step in enumerate(self.abort):
+            if step.abort_sets:
+                raise ValueError(f"abort[{i}]: the abort sequence cannot switch abort sets")
+            if not step.set:
+                raise ValueError(f"abort[{i}]: step needs `set`")
         return self
+
+    def abort_set_schedule(self) -> list[tuple[float, str, bool]]:
+        """(t_s, set name, active) for every activation / deactivation by a step."""
+        return [
+            (s.t, name, action == "activate")
+            for s in self.steps
+            for name, action in s.abort_sets.items()
+        ]
 
 
 def cross_validate_sequence(seq: Sequence, chmap: ChannelMap) -> list[str]:
@@ -638,6 +692,10 @@ def cross_validate_sequence(seq: Sequence, chmap: ChannelMap) -> list[str]:
     for i, rl in enumerate(seq.redlines):
         if rl.tag not in input_tags:
             errors.append(f"redlines[{i}]: {rl.tag!r} is not an input channel")
+    for name, limits in seq.abort_sets.items():
+        for i, rl in enumerate(limits):
+            if rl.tag not in input_tags:
+                errors.append(f"abort_sets[{name}][{i}]: {rl.tag!r} is not an input channel")
     return errors
 
 

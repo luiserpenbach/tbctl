@@ -1,11 +1,12 @@
-// Theme preference: "system" follows the OS, "light" / "dark" pin it and
-// "mono" is the black-and-white focus theme. The
+// Theme preference: "system" follows the OS, "light" / "dark" (Night Blue)
+// pin it, "graphite" is the neutral grey dark theme and "mono" (Minimal) is
+// the black-and-white focus theme. The
 // resolved theme lives on <html data-theme>, which theme.css keys off; the
 // same logic runs inline in index.html before first paint (no flash).
 import { useEffect, useState } from "react";
 
-export type ThemePref = "system" | "light" | "dark" | "mono";
-export type Theme = "light" | "dark" | "mono";
+export type ThemePref = "system" | "light" | "dark" | "graphite" | "mono";
+export type Theme = "light" | "dark" | "graphite" | "mono";
 
 const KEY = "tbctl.theme";
 const mq = window.matchMedia("(prefers-color-scheme: light)");
@@ -13,7 +14,7 @@ const mq = window.matchMedia("(prefers-color-scheme: light)");
 export function getThemePref(): ThemePref {
   try {
     const v = localStorage.getItem(KEY);
-    if (v === "light" || v === "dark" || v === "system" || v === "mono") return v;
+    if (v === "light" || v === "dark" || v === "system" || v === "graphite" || v === "mono") return v;
   } catch {
     // storage blocked (private window): fall back to the OS
   }
@@ -46,7 +47,7 @@ apply(getThemePref());
 export function useTheme(): Theme {
   const read = (): Theme => {
     const t = document.documentElement.dataset.theme;
-    return t === "light" || t === "mono" ? t : "dark";
+    return t === "light" || t === "graphite" || t === "mono" ? t : "dark";
   };
   const [theme, setTheme] = useState<Theme>(read);
   useEffect(() => {

@@ -64,9 +64,11 @@ export interface SequenceInfo {
   description: string;
   n_steps: number;
   n_abort_steps: number;
-  max_duration_s: number;
+  max_duration_s?: number | null;
   allow_unsafe_end: boolean;
   redlines: RedlineInfo[];
+  /** named abort sets -> number of limits */
+  abort_sets?: Record<string, number>;
   sha256: string;
   loaded: boolean;
 }
@@ -86,6 +88,8 @@ export interface CompileReport {
 export interface SeqStepCfg {
   t: number;
   set: Record<string, string>;
+  /** named abort sets this step activates / deactivates */
+  abort_sets?: Record<string, "activate" | "deactivate">;
 }
 
 export interface BoundCfg {
@@ -100,12 +104,16 @@ export interface SequenceConfig {
   description: string;
   /** hopper-test-lab test type of runs that fire this sequence */
   test_type?: "engine" | "igniter" | "cold_flow" | null;
-  max_duration_s: number;
+  /** legacy per-sequence cap; the editor drops it on save */
+  max_duration_s?: number | null;
   preconditions: BoundCfg[];
   steps: SeqStepCfg[];
   abort: SeqStepCfg[];
   allow_unsafe_end: boolean;
+  /** abort conditions that are always active */
   redlines: BoundCfg[];
+  /** named sets of abort conditions, switched by steps */
+  abort_sets?: Record<string, BoundCfg[]>;
 }
 
 export interface TimelineData {
