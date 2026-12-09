@@ -37,8 +37,8 @@ export function ValueTablePanel({ panel }: { panel: PanelConfig }) {
           {tags.map((c) => (
             <tr key={c.tag}>
               <td className="tag">
-                {c.tag}
-                {c.name && <span className="cname">{c.name}</span>}
+                {c.name || c.tag}
+                {c.name && <span className="cname">{c.tag}</span>}
               </td>
               <td className="val">
                 <LiveValue tag={c.tag} format={fmt} onUpdate={markStale(c.tag)} />

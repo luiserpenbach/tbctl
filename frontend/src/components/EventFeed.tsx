@@ -1,17 +1,20 @@
 import { useEffect } from "react";
 import { fetchEvents } from "../api";
+import { eventDetail, eventText } from "../eventtext";
 import { useStore } from "../store";
+import { fmtTime } from "../timefmt";
 import type { EventRecord } from "../types";
 
-const ALARM = new Set(["seq_abort_commanded", "seq_terminal", "seq_load_failed", "seq_verify_failed"]);
-
-function describe(e: EventRecord): string {
-  const extra = Object.entries(e)
-    .filter(([k]) => !["time", "iso", "event", "type"].includes(k))
-    .map(([, v]) => String(v))
-    .join(" ");
-  return extra ? `${e.event} ${extra}` : e.event;
-}
+const ALARM_EVENTS = new Set([
+  "seq_abort_commanded",
+  "seq_load_failed",
+  "seq_verify_failed",
+  "redline_tripped",
+  "lua_not_running",
+]);
+// a normal end of a sequence is not an alarm
+const isAlarm = (e: EventRecord) =>
+  ALARM_EVENTS.has(e.event) || (e.event === "seq_terminal" && e.state !== "DONE");
 
 export function EventFeed() {
   const events = useStore((s) => s.events);
@@ -25,18 +28,13 @@ export function EventFeed() {
 
   return (
     <div className="event-feed">
-      <div className="event-title">
-        Events
-        <span className="event-count">{events.length}</span>
-      </div>
+      <div className="event-title">Events</div>
       {events.length === 0 && <div className="event-row dim">no events yet</div>}
       {events.slice(0, 30).map((e, i) => (
-        <div key={`${e.time}-${i}`} className={`event-row ${ALARM.has(e.event) ? "alarm" : ""}`}>
-          <span className="event-time">
-            {new Date(e.time * 1000).toLocaleTimeString(undefined, { hour12: false })}
-          </span>
-          <span className="event-text" title={describe(e)}>
-            {describe(e)}
+        <div key={`${e.time}-${i}`} className={`event-row ${isAlarm(e) ? "alarm" : ""}`}>
+          <span className="event-time">{fmtTime(e.time)}</span>
+          <span className="event-text" title={eventDetail(e)}>
+            {eventText(e)}
           </span>
         </div>
       ))}

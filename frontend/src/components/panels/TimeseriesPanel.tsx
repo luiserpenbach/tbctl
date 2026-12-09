@@ -22,6 +22,22 @@ const axis = () => ({
   ticks: { stroke: token("--line-strong") },
 });
 
+// Wall-clock axis like the clock in the top bar: German time, 24 h, no date.
+// Rows: [tick step in s, label, then the label where year / month / day /
+// hour / minute / second rolls over, mode]. Second ticks show ":ss" with the
+// HH:MM on a second line wherever the minute changes.
+const berlin = (ts: number) => uPlot.tzDate(new Date(ts * 1e3), "Europe/Berlin");
+const HM = "\n{HH}:{mm}";
+const TIME_AXIS_VALUES: (string | number | null)[][] = [
+  [3600 * 24 * 365, "{YYYY}", null, null, null, null, null, null, 1],
+  [3600 * 24 * 28, "{MMM}", null, null, null, null, null, null, 1],
+  [3600 * 24, "{DD}.{MM}.", null, null, null, null, null, null, 1],
+  [3600, "{HH}:{mm}", null, null, null, null, null, null, 1],
+  [60, "{HH}:{mm}", null, null, null, null, null, null, 1],
+  [1, ":{ss}", HM, null, HM, null, HM, null, 1],
+  [1e-3, ":{ss}.{fff}", HM, null, HM, null, HM, null, 1],
+];
+
 const SYNC_KEY = uPlot.sync("tbctl");
 const DEFAULT_WINDOW_S = 60;
 const runShort = (runId: string) => runId.replace(/^\d{8}-/, "");
@@ -157,8 +173,9 @@ export function TimeseriesPanel({ panel }: { panel: PanelConfig }) {
           ...(panel.y_axis.log ? { distr: 3 as const, log: 10 as const } : {}),
         },
       },
+      tzDate: berlin,
       axes: [
-        axis(),
+        relative ? axis() : { ...axis(), values: TIME_AXIS_VALUES, lineGap: 2 },
         {
           ...axis(),
           size: 52,

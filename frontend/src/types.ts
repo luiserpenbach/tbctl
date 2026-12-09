@@ -20,7 +20,7 @@ export const isReadable = (c: ChannelInfo) =>
   c.kind === "analog_in" || c.kind === "thermocouple_k" || c.kind === "derived";
 
 /** An abort condition that tripped: which channel, its value, and the limit it left. */
-export interface AbortCause {
+export type AbortCause = {
   tag: string;
   value: number;
   /** e.g. "max 28" */
@@ -34,11 +34,27 @@ export interface AbortCause {
 export const abortCauseText = (c: { [k: string]: unknown }) =>
   `${c.set ? `${c.set}: ` : ""}${c.tag} = ${c.value} (${c.limit})`;
 
+const SEQ_ERROR_TEXT: Record<string, string> = {
+  HB_TIMEOUT: "heartbeat from the node lost",
+  HOST_ABORT: "abort commanded",
+  BAD_TABLE: "sequence data invalid",
+  IGNITER_GUARD: "igniter on too long",
+  OVERRUN: "timing overrun",
+};
+/** Sequencer error code in plain words (the code itself if it is unknown). */
+export const seqErrorText = (code: string) => SEQ_ERROR_TEXT[code] ?? code;
+
 export interface NodeStatus {
   time: number;
   /** commit of the code the node runs (short hash), "unknown" if it cannot tell */
   version?: string;
-  device: { connected: boolean; ip: string; sim: boolean; mode: "sim" | "usb" | "ethernet" };
+  device: {
+    connected: boolean;
+    ip: string;
+    sim: boolean;
+    mode: "sim" | "usb" | "ethernet";
+    error?: string | null;
+  };
   sequencer: {
     state: string;
     error: string;

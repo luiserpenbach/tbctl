@@ -5,6 +5,7 @@ import { buffers, onSlowTick } from "../../databuf";
 import { useStore } from "../../store";
 import type { PanelConfig } from "../../types";
 import { PidStage } from "../pid/PidStage";
+import { LockNote } from "./ValvePanel";
 
 // Live P&ID mimic + control surface (roadmap phase 13). Valve clicks issue
 // the existing /api/manual/valve with the same gating as the valve panel
@@ -101,12 +102,8 @@ export function PidPanel({ panel }: { panel: PanelConfig }) {
           }}
         </PidStage>
       </div>
-      {!canActuate && (
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)", padding: "2px 8px" }}>
-          view-only: {status.control_enabled ? `sequencer ${seqState}` : "control mode disabled"}
-        </div>
-      )}
-      {err && <div style={{ color: "var(--red)", fontSize: 11, padding: "0 8px 4px" }}>{err}</div>}
+      {!canActuate && <LockNote controlEnabled={status.control_enabled} seqState={seqState} />}
+      {err && <div className="err-text" style={{ padding: "0 12px 6px" }}>{err}</div>}
     </div>
   );
 }
