@@ -110,9 +110,17 @@ async def test_redline_trips_and_aborts(node):
     events = ctx.events.tail(20)
     trip = next(e for e in events if e["event"] == "redline_tripped")
     assert trip["tag"] == "pressure.chamber" and "max 15.0" in trip["limit"]
+    # the cause stays readable for the dashboard after the abort ...
+    cause = ctx.sequencer.redlines.last_trip
+    assert cause["tag"] == "pressure.chamber" and cause["limit"] == "max 15.0"
+    assert cause["set"] is None and cause["value"] > 15.0
     # watcher disarms via the terminal watch
     await ctx.sequencer.watch_terminal()
     assert not ctx.sequencer.redlines.armed
+    assert ctx.sequencer.redlines.last_trip is not None
+    # ... and is gone once the operator resets
+    await ctx.sequencer.reset()
+    assert ctx.sequencer.redlines.last_trip is None
 
 
 async def test_redline_debounce_ignores_short_spike(node):

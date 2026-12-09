@@ -57,6 +57,9 @@ class RedlineWatcher:
         self._unsubscribe: Callable[[], None] | None = None
         self._tag_cols: dict[str, tuple[str, int]] = {}  # tag -> (group, column)
         self._abort_task: asyncio.Task | None = None  # keep the trip task alive
+        # the condition that aborted the last run; kept after disarm so the
+        # operator still sees it, cleared by the next load / arm / reset
+        self._last_trip: dict | None = None
 
     @property
     def armed(self) -> bool:
@@ -69,6 +72,14 @@ class RedlineWatcher:
     @property
     def active_sets(self) -> list[str]:
         return list(self._active_sets)
+
+    @property
+    def last_trip(self) -> dict | None:
+        """What aborted the last run (tag, value, limit, set), or None."""
+        return dict(self._last_trip) if self._last_trip else None
+
+    def clear_trip(self) -> None:
+        self._last_trip = None
 
     def arm(
         self,
@@ -83,6 +94,7 @@ class RedlineWatcher:
         deactivated; no set is active until `start_run` and the first entry.
         """
         self.disarm()
+        self._last_trip = None
         sets = sets or {}
         schedule = sorted(schedule or [], key=lambda e: e[0])
         if not redlines and not (sets and schedule):
@@ -176,14 +188,14 @@ class RedlineWatcher:
     def _trip(self, rl: Redline, value: float, set_name: str | None = None) -> None:
         self._tripped = True
         limit = f"min {rl.min}" if (rl.min is not None and value < rl.min) else f"max {rl.max}"
-        self._events.log(
-            "redline_tripped",
-            tag=rl.tag,
-            value=round(value, 3),
-            limit=limit,
-            persist_ms=rl.persist_ms,
-            set=set_name,
-        )
+        self._last_trip = {
+            "tag": rl.tag,
+            "value": round(value, 3),
+            "limit": limit,
+            "persist_ms": rl.persist_ms,
+            "set": set_name,
+        }
+        self._events.log("redline_tripped", **self._last_trip)
         log.error("REDLINE %s = %.3f (%s) — aborting", rl.tag, value, limit)
         reason = f"redline {rl.tag} {limit}"
         try:
@@ -200,6 +212,7 @@ class RedlineWatcher:
         return {
             "armed": self.armed,
             "tripped": self._tripped,
+            "last_trip": self.last_trip,
             "redlines": [
                 {"tag": r.tag, "min": r.min, "max": r.max, "persist_ms": r.persist_ms}
                 for r in self._redlines

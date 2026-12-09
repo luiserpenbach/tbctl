@@ -95,7 +95,7 @@ export function DashboardGrid() {
           + Add panel
         </button>
         <span style={{ fontSize: 11, color: "var(--text-faint)" }}>
-          Drag headers to move · drag corners to resize · Save layout (top right) keeps the changes
+          Drag headers to move · drag corners to resize
         </span>
       </div>
     )}

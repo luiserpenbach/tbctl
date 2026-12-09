@@ -19,6 +19,21 @@ export interface ChannelInfo {
 export const isReadable = (c: ChannelInfo) =>
   c.kind === "analog_in" || c.kind === "thermocouple_k" || c.kind === "derived";
 
+/** An abort condition that tripped: which channel, its value, and the limit it left. */
+export interface AbortCause {
+  tag: string;
+  value: number;
+  /** e.g. "max 28" */
+  limit: string;
+  persist_ms?: number;
+  /** abort set the limit belongs to, null for an always-active limit */
+  set: string | null;
+}
+
+/** One line for the operator, e.g. "Steady-Engine: pressure.chamber = 31.2 (max 28)". */
+export const abortCauseText = (c: { [k: string]: unknown }) =>
+  `${c.set ? `${c.set}: ` : ""}${c.tag} = ${c.value} (${c.limit})`;
+
 export interface NodeStatus {
   time: number;
   /** commit of the code the node runs (short hash), "unknown" if it cannot tell */
@@ -33,6 +48,7 @@ export interface NodeStatus {
     redlines_armed?: boolean;
     /** named abort sets that are active right now, besides the always-active limits */
     abort_sets?: string[];
+    abort_cause?: AbortCause | null;
   };
   acquisition: { running: boolean; scan_rate_hz: number; sample_count: number };
   recording: { active: boolean; run_id: string | null; t_start: number | null };
@@ -52,6 +68,12 @@ export interface SeqStatusMsg {
   step_count: number;
   crc16: number;
   dio_state: number;
+  /** the host is watching the abort conditions of the loaded sequence */
+  redlines_armed?: boolean;
+  /** named abort sets that are active right now */
+  abort_sets?: string[];
+  /** the abort condition that stopped the last run, null after a manual abort */
+  abort_cause?: AbortCause | null;
 }
 
 export interface FrameMsg {
