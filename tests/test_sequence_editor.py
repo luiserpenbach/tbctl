@@ -60,7 +60,7 @@ async def test_validate_compile_errors(client):
     cfg["steps"][-1] = {"t": 8.2, "set": {"valve.ox_main": "open"}}  # unsafe end
     r = await client.post("/api/sequences/validate", json=cfg)
     assert r.status_code == 422
-    assert "safe_word" in str(r.json())
+    assert "The sequence ends with" in str(r.json())
 
     cfg["steps"][-1] = {"t": 8.2, "set": {"pressure.chamber": "open"}}  # not an output
     r = await client.post("/api/sequences/validate", json=cfg)

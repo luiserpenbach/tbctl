@@ -221,9 +221,7 @@ class SequencerService:
         except Exception:
             await self._heartbeat.stop()
             raise
-        self.redlines.arm(
-            seq_model.redlines, seq_model.abort_sets, seq_model.abort_set_schedule()
-        )
+        self.redlines.arm(seq_model.redlines, seq_model.abort_sets, seq_model.abort_set_schedule())
         self._events.log(
             "seq_armed",
             sequence=self.loaded.name,

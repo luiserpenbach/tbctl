@@ -100,9 +100,7 @@ class RedlineWatcher:
             for col, tag in enumerate(ring.tags):
                 self._tag_cols[tag] = (ring_name, col)
         self._unsubscribe = self._acq.add_listener(self._on_block)
-        log.info(
-            "redlines armed: %s, abort sets: %s", [r.tag for r in redlines], list(self._sets)
-        )
+        log.info("redlines armed: %s, abort sets: %s", [r.tag for r in redlines], list(self._sets))
 
     def start_run(self, t0: float | None = None) -> None:
         """The sequence was fired: abort-set switch times count from here."""
@@ -161,9 +159,7 @@ class RedlineWatcher:
             if on == (name in self._active_sets):
                 continue
             # a set starts clean, and stops counting when it is left
-            self._first_violation = {
-                k: v for k, v in self._first_violation.items() if k[0] != name
-            }
+            self._first_violation = {k: v for k, v in self._first_violation.items() if k[0] != name}
             if on:
                 self._active_sets.append(name)
             else:
