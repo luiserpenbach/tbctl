@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# Update the bench node to the latest release, in one command:
+#
+#   sudo tbctl-update            # latest `release` branch (main + built frontend)
+#   sudo tbctl-update --check    # only say what would change
+#
+# Install (once, and again whenever this file changes):
+#   sudo install -m 755 /opt/tbctl/deploy/tbctl-update /usr/local/bin/tbctl-update
+#
+# What it does, in order:
+#   1. refuses unless the sequencer is IDLE and no recording is on
+#   2. fetches the release and checks it out (local config edits stay; a
+#      conflicting edit stops the update before anything changed)
+#   3. syncs Python packages, only if the lock file changed
+#   4. validates the live configs with the new code; on failure it puts the
+#      old code back and does not restart
+#   5. restarts the service, waits for the API and prints the running version
+#
+# It never talks to the T7: if the Lua firmware changed it says so and leaves
+# `tbctl deploy-lua` to the operator.
+set -euo pipefail
+
+REPO=${TBCTL_DIR:-/opt/tbctl}
+RUN_AS=${TBCTL_USER:-tbctl}
+SERVICE=${TBCTL_SERVICE:-tbctl-node}
+API=${TBCTL_API:-http://127.0.0.1:8000}
+BRANCH=release
+CHECK_ONLY=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK_ONLY=1 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $arg (see --help)" >&2; exit 2 ;;
+  esac
+done
+
+say()  { printf '%s\n' "$*"; }
+fail() { printf 'tbctl-update: %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || fail "run it with sudo"
+[ -d "$REPO/.git" ] || fail "$REPO is not a git checkout"
+
+PY="$REPO/.venv/bin/python"
+[ -x "$PY" ] || fail "no Python environment at $REPO/.venv"
+
+as_user() { sudo -u "$RUN_AS" -H "$@"; }
+git_repo() { as_user git -C "$REPO" "$@"; }
+
+# prints "<sequencer state> <recording active> <version>", or fails
+node_state() {
+  curl -fsS --max-time 5 "$API/api/status" | "$PY" -c '
+import json, sys
+d = json.load(sys.stdin)
+print(d["sequencer"]["state"], d["recording"]["active"], d.get("version", "unknown"))'
+}
+
+# stop unless the bench is quiet; a node that is not running at all is fine
+require_idle() {
+  local st
+  if st=$(node_state 2>/dev/null); then
+    set -- $st
+    [ "$1" = "IDLE" ] || fail "the sequencer is $1, not IDLE. Nothing was changed."
+    [ "$2" = "False" ] || fail "a recording is running. Stop it first. Nothing was changed."
+  elif systemctl is-active --quiet "$SERVICE"; then
+    fail "the service is running but $API does not answer, so the bench state is unknown. Nothing was changed."
+  else
+    say "Note: $SERVICE is not running."
+  fi
+}
+
+require_idle
+
+old=$(git_repo rev-parse HEAD)
+old_name=$(cat "$REPO/RELEASE" 2>/dev/null || git_repo rev-parse --short=7 HEAD)
+
+say "Fetching $BRANCH ..."
+git_repo fetch --quiet origin "$BRANCH" || fail "could not fetch from origin (network?). Nothing was changed."
+new=$(git_repo rev-parse FETCH_HEAD)
+new_name=$(git_repo show "FETCH_HEAD:RELEASE" 2>/dev/null || git_repo rev-parse --short=7 FETCH_HEAD)
+
+if [ "$old" = "$new" ]; then
+  say "Already up to date ($old_name)."
+  exit 0
+fi
+
+changed() { ! git_repo diff --quiet "$old" "$new" -- "$@"; }
+
+say "Update: $old_name -> $new_name"
+changed uv.lock pyproject.toml && say "  Python packages change"
+changed lua shared/registers.yaml && say "  Lua firmware or registers change"
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  say "Check only: nothing was changed."
+  exit 0
+fi
+
+# The first switch to `release` makes git own frontend/dist. Keep the old
+# files so that step 4 can put them back.
+dist_backup=""
+if [ -d "$REPO/frontend/dist" ] && [ -z "$(git_repo ls-files frontend/dist | head -n 1)" ]; then
+  dist_backup="$REPO/frontend/dist.before-update"
+  rm -rf "$dist_backup"
+  cp -a "$REPO/frontend/dist" "$dist_backup"
+fi
+
+git_repo checkout --quiet -B "$BRANCH" "$new" \
+  || { [ -n "$dist_backup" ] && rm -rf "$dist_backup"; fail "git could not switch to the release, most likely an edited file in $REPO that the release also changes (see above). Nothing was changed."; }
+
+roll_back() {
+  say "Putting the old code back ..."
+  git_repo checkout --quiet -B "$BRANCH" "$old" || say "  could not switch back: check $REPO by hand"
+  if [ -n "$dist_backup" ]; then
+    rm -rf "$REPO/frontend/dist"
+    mv "$dist_backup" "$REPO/frontend/dist"
+  fi
+}
+
+if changed uv.lock pyproject.toml; then
+  uv=$(as_user bash -lc 'command -v uv' 2>/dev/null || true)
+  [ -n "$uv" ] || for cand in /usr/local/bin/uv /home/*/.local/bin/uv /root/.local/bin/uv; do
+    [ -x "$cand" ] && uv=$cand && break
+  done
+  if [ -n "$uv" ]; then
+    say "Syncing Python packages ..."
+    (cd "$REPO" && as_user "$uv" sync --frozen --extra hw) || { roll_back; fail "package sync failed. The node was not restarted."; }
+  else
+    say "WARNING: Python packages changed but uv was not found. Run 'uv sync --extra hw' in $REPO."
+  fi
+fi
+
+# the config directory the service really uses
+cfg=$(systemctl show "$SERVICE" -p ExecStart --value 2>/dev/null | sed -n 's/.*--config-dir[ =]\([^ ;]*\).*/\1/p' | head -n 1)
+cfg=${cfg:-$REPO/configs}
+say "Validating $cfg ..."
+if ! as_user "$REPO/.venv/bin/tbctl" validate --config-dir "$cfg"; then
+  roll_back
+  fail "the configs in $cfg are not valid with the new version (see above). The node was not restarted and still runs $old_name."
+fi
+
+# time has passed: look again right before the restart
+require_idle
+
+say "Restarting $SERVICE ..."
+systemctl restart "$SERVICE"
+running=""
+for _ in $(seq 1 30); do
+  sleep 1
+  if st=$(node_state 2>/dev/null); then
+    set -- $st
+    running=$3
+    break
+  fi
+done
+[ -n "$dist_backup" ] && rm -rf "$dist_backup"
+
+if [ -z "$running" ]; then
+  fail "the service was restarted but $API does not answer after 30 s. Look at: journalctl -u $SERVICE -n 40"
+fi
+say "Running version: $running"
+[ "$running" = "$new_name" ] || say "WARNING: expected $new_name."
+
+if changed lua shared/registers.yaml; then
+  say ""
+  say "The Lua firmware or the registers changed. When the bench is safe, run:"
+  say "  cd $REPO && uv run tbctl deploy-lua"
+fi
+if ! cmp -s "$REPO/deploy/tbctl-update" "$0"; then
+  say ""
+  say "This update script itself changed. Install the new one:"
+  say "  sudo install -m 755 $REPO/deploy/tbctl-update /usr/local/bin/tbctl-update"
+fi
+say "Done."

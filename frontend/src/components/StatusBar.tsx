@@ -315,6 +315,11 @@ export function StatusBar() {
         <span className="brand-name">
           Hopper <span className="brand-op">Operator</span>
         </span>
+        {status?.version && (
+          <span className="brand-ver" title="Version of the software the node runs (commit)">
+            {status.version}
+          </span>
+        )}
       </div>
       <nav className="nav">
         {NAV.map(([v, label]) => (

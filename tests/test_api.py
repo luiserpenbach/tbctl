@@ -29,6 +29,7 @@ async def test_status(app_ctx):
     body = r.json()
     assert body["device"]["sim"] is True
     assert body["device"]["connected"] is True
+    assert isinstance(body["version"], str) and body["version"]
     assert body["sequencer"]["state"] == "IDLE"
     assert body["sequencer"]["interp_version"] == 2
     assert body["acquisition"]["running"] is True
