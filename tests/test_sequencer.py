@@ -72,7 +72,7 @@ def test_carry_forward_from_safe_word(chmap):
 
 
 def test_unsafe_end_rejected(chmap):
-    with pytest.raises(CompileError, match="allow_unsafe_end"):
+    with pytest.raises(CompileError, match="Allow unsafe end"):
         compile_sequence(seq([{"t": 0.0, "set": {"valve.ox_main": "open"}}]), chmap)
 
 
@@ -80,11 +80,11 @@ def test_unsafe_end_allowed_with_flag_warns(chmap):
     compiled = compile_sequence(
         seq([{"t": 0.0, "set": {"valve.ox_main": "open"}}], allow_unsafe_end=True), chmap
     )
-    assert compiled.warnings and "allow_unsafe_end" in compiled.warnings[0]
+    assert compiled.warnings and "Allow unsafe end" in compiled.warnings[0]
 
 
 def test_abort_must_end_safe(chmap):
-    with pytest.raises(CompileError, match="abort table ends"):
+    with pytest.raises(CompileError, match="abort sequence must end"):
         compile_sequence(
             seq(
                 [

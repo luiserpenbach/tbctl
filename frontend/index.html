@@ -10,7 +10,7 @@
       try {
         var pref = localStorage.getItem("tbctl.theme") || "system";
         var light = pref === "light" || (pref === "system" && matchMedia("(prefers-color-scheme: light)").matches);
-        document.documentElement.dataset.theme = pref === "mono" ? "mono" : light ? "light" : "dark";
+        document.documentElement.dataset.theme = pref === "mono" || pref === "graphite" ? pref : light ? "light" : "dark";
       } catch (e) {}
     </script>
   </head>

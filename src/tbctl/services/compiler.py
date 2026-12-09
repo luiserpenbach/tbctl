@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from tbctl.config.models import (
+    MAX_SEQUENCE_S,
     OUTPUT_WORD_MASK,
     ChannelMap,
     Sequence,
@@ -103,6 +104,22 @@ def _max_igniter_on_ms(steps: list[Step], end_ms: int, igniter_mask: int) -> int
     return longest
 
 
+def _off_default(word: int, safe_word: int, chmap: ChannelMap) -> str:
+    """Outputs whose state in `word` differs from the default, e.g. "V-OX-01 open"."""
+    parts: list[str] = []
+    for ch in chmap.outputs():
+        bit = output_bit(ch.hw)
+        if not ((word ^ safe_word) >> bit) & 1:
+            continue
+        active = ((word >> bit) & 1) == chmap.active_level(ch)
+        if getattr(ch, "kind", "") == "igniter":
+            state = "on" if active else "off"
+        else:
+            state = "open" if active else "closed"
+        parts.append(f"{getattr(ch, 'name', '') or ch.tag} {state}")
+    return ", ".join(parts) or "outputs away from their default"
+
+
 def compile_sequence(seq: Sequence, chmap: ChannelMap) -> CompiledSequence:
     errors = list(cross_validate_sequence(seq, chmap))
     if errors:
@@ -118,7 +135,7 @@ def compile_sequence(seq: Sequence, chmap: ChannelMap) -> CompiledSequence:
 
     duration_ms = main[-1].t_ms if main else 0
     abort_duration_ms = abort[-1].t_ms if abort else 0
-    max_duration_ms = round(seq.max_duration_s * 1000.0)
+    max_duration_ms = round((seq.max_duration_s or MAX_SEQUENCE_S) * 1000.0)
     if duration_ms > max_duration_ms:
         errors.append(f"duration {duration_ms} ms exceeds max_duration_s")
 
@@ -126,18 +143,18 @@ def compile_sequence(seq: Sequence, chmap: ChannelMap) -> CompiledSequence:
     if main and main[-1].dio_word != safe_word:
         if seq.allow_unsafe_end:
             warnings.append(
-                f"sequence ends at 0x{main[-1].dio_word:06X}, not safe_word "
-                f"0x{safe_word:06X} (allow_unsafe_end set)"
+                f"The sequence ends with {_off_default(main[-1].dio_word, safe_word, chmap)} "
+                "(allowed by Allow unsafe end)."
             )
         else:
             errors.append(
-                f"final step word 0x{main[-1].dio_word:06X} != safe_word 0x{safe_word:06X} "
-                "(set allow_unsafe_end: true to override)"
+                f"The sequence ends with {_off_default(main[-1].dio_word, safe_word, chmap)}. "
+                "Return it to its default in the last step, or tick Allow unsafe end."
             )
     if abort and abort[-1].dio_word != safe_word:
         errors.append(
-            f"abort table ends at 0x{abort[-1].dio_word:06X}, must equal safe_word "
-            f"0x{safe_word:06X}"
+            "The abort sequence must end with every output in its default state, but "
+            f"ends with {_off_default(abort[-1].dio_word, safe_word, chmap)}."
         )
 
     # igniter guard (D9)

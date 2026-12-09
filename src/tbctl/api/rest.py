@@ -146,7 +146,11 @@ def build_router(ctx: NodeContext) -> APIRouter:
                 "mode": ctx.device_mgr.mode,
                 "error": device_error,
             },
-            "sequencer": sequencer | {"redlines_armed": ctx.sequencer.redlines.armed},
+            "sequencer": sequencer
+            | {
+                "redlines_armed": ctx.sequencer.redlines.armed,
+                "abort_sets": ctx.sequencer.redlines.active_sets,
+            },
             "acquisition": {
                 "running": ctx.acq.running,
                 "stream_ok": ctx.acq.stream_ok,
@@ -277,6 +281,7 @@ def build_router(ctx: NodeContext) -> APIRouter:
                         {"tag": r.tag, "min": r.min, "max": r.max, "persist_ms": r.persist_ms}
                         for r in s.model.redlines
                     ],
+                    "abort_sets": {k: len(v) for k, v in s.model.abort_sets.items()},
                     "sha256": s.sha256,
                     "loaded": ctx.sequencer.loaded is not None
                     and ctx.sequencer.loaded.name == name,

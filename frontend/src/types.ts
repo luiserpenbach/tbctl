@@ -28,6 +28,9 @@ export interface NodeStatus {
     cur_step: number;
     elapsed_ms: number;
     interp_version: number;
+    redlines_armed?: boolean;
+    /** named abort sets that are active right now, besides the always-active limits */
+    abort_sets?: string[];
   };
   acquisition: { running: boolean; scan_rate_hz: number; sample_count: number };
   recording: { active: boolean; run_id: string | null; t_start: number | null };
