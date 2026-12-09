@@ -117,6 +117,11 @@ class WsHub:
                         if self._seq_status_failing:
                             log.info("seq status reads recovered")
                         self._seq_status_failing = False
+                        # host-side abort monitor: which limits are watched now
+                        redlines = self._ctx.sequencer.redlines
+                        seq_status["redlines_armed"] = redlines.armed
+                        seq_status["abort_sets"] = list(redlines.active_sets)
+                        seq_status["abort_cause"] = redlines.last_trip
             if not self._clients:
                 continue
             for c in list(self._clients):

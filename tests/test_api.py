@@ -104,6 +104,9 @@ async def test_ws_frames(app_ctx):
     assert len(frames[-1]["data"][0]) > 0
     status = next(m for m in sent if m["type"] == "seq_status")
     assert status["state"] == "IDLE"
+    # the dashboard shows the watched abort conditions live from this message
+    assert status["redlines_armed"] is False
+    assert status["abort_sets"] == []
 
 
 async def test_ws_frame_timestamps_keep_float64_resolution(app_ctx):

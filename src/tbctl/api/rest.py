@@ -152,6 +152,7 @@ def build_router(ctx: NodeContext) -> APIRouter:
             | {
                 "redlines_armed": ctx.sequencer.redlines.armed,
                 "abort_sets": ctx.sequencer.redlines.active_sets,
+                "abort_cause": ctx.sequencer.redlines.last_trip,
             },
             "acquisition": {
                 "running": ctx.acq.running,

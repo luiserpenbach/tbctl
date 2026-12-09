@@ -19,6 +19,72 @@ const fmtT = (t: number) => (Number.isInteger(t) ? t.toFixed(1) : String(+t.toFi
 const bound = (b: BoundCfg) =>
   `${b.min != null ? ` ≥ ${b.min}` : ""}${b.min != null && b.max != null ? " and" : ""}${b.max != null ? ` ≤ ${b.max}` : ""}`;
 
+/** Limits of the sequence as a table, one tab per group (before arming,
+ *  always active, and each named abort set). */
+function Conditions({ cfg, activeSets }: { cfg: SequenceConfig; activeSets: string[] }) {
+  const groups = [
+    { id: "pre", label: "Before arming", hint: "Must hold to arm.", rows: cfg.preconditions, hold: false },
+    { id: "always", label: "Always", hint: "Aborts when violated, from arming to the end.", rows: cfg.redlines, hold: true },
+    ...Object.entries(cfg.abort_sets ?? {}).map(([name, rows]) => ({
+      id: `set:${name}`,
+      label: name,
+      hint: "Aborts when violated while a step has this set activated.",
+      rows,
+      hold: true,
+    })),
+  ].filter((g) => g.rows.length > 0 || g.id.startsWith("set:"));
+  const [tab, setTab] = useState("");
+  if (groups.length === 0) return null;
+  const cur = groups.find((g) => g.id === tab) ?? groups[0];
+  const num = (v?: number) => (v == null ? <span className="dim">–</span> : v);
+  return (
+    <div className="seq-cond">
+      <div className="seq-cond-tabs" role="tablist" aria-label="Conditions">
+        {groups.map((g) => (
+          <button
+            key={g.id}
+            role="tab"
+            aria-selected={g.id === cur.id}
+            className={`seq-cond-tab${g.id === cur.id ? " active" : ""}`}
+            onClick={() => setTab(g.id)}
+          >
+            {g.id.startsWith("set:") && activeSets.includes(g.label) && (
+              <span className="seq-cond-live" title="active now" />
+            )}
+            {g.label}
+            <span className="seq-cond-count">{g.rows.length}</span>
+          </button>
+        ))}
+      </div>
+      <div className="seq-cond-hint">{cur.hint}</div>
+      {cur.rows.length > 0 ? (
+        <table className="seq-cond-table">
+          <thead>
+            <tr>
+              <th>Channel</th>
+              <th className="n">Min</th>
+              <th className="n">Max</th>
+              {cur.hold && <th className="n" title="how long the value must stay outside before it aborts">Hold</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {cur.rows.map((r, i) => (
+              <tr key={i}>
+                <td>{r.tag}</td>
+                <td className="n">{num(r.min)}</td>
+                <td className="n">{num(r.max)}</td>
+                {cur.hold && <td className="n">{r.persist_ms != null ? `${r.persist_ms} ms` : num()}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <div className="seq-cond-hint">No limits in this set.</div>
+      )}
+    </div>
+  );
+}
+
 export function SequencePanel() {
   const seq = useStore((s) => s.seqStatus);
   const status = useStore((s) => s.status);
@@ -94,24 +160,20 @@ export function SequencePanel() {
   const loadedName = sequences.find((s) => s.loaded)?.name ?? (report ? selected : "");
   const live = state === "RUNNING" || state === "ABORTING";
 
-  // what the operator has to do next, in plain words
-  const next = !selected
-    ? "No sequences found"
-    : state === "IDLE" || state === "—"
-      ? "Next: load the selected sequence"
-      : state === "LOADED"
-        ? controlEnabled
-          ? "Next: Ctrl+click Arm"
-          : "Next: switch Control to Live (top right), then arm"
-        : state === "ARMED"
-          ? "Next: Ctrl+click Run — Abort disarms"
-          : state === "RUNNING"
-            ? "Running — Abort stops it"
-            : ["DONE", "ABORTED", "FAULT"].includes(state)
-              ? "Finished — Reset to load again"
-              : "";
   const canReset = ["DONE", "ABORTED", "FAULT", "LOADED"].includes(state);
   const selectedLoaded = loadedName === selected && state !== "IDLE" && state !== "—";
+
+  // abort conditions the host watches right now (live over the WebSocket,
+  // the 2 s status poll is the fallback)
+  const watching = seq?.redlines_armed ?? status?.sequencer.redlines_armed ?? false;
+  const activeSets = seq?.abort_sets ?? status?.sequencer.abort_sets ?? [];
+  const watchCfg = selectedLoaded && preview?.name === selected ? preview : null;
+  // the abort condition that stopped the run, until the operator resets
+  const abortCause =
+    state === "ABORTING" || state === "ABORTED"
+      ? (seq?.abort_cause ?? status?.sequencer.abort_cause ?? null)
+      : null;
+  const limitText = (b: BoundCfg) => `${b.tag}${bound(b)}`;
 
   return (
     <div className="seq-panel">
@@ -173,6 +235,15 @@ export function SequencePanel() {
         )}
       </div>
 
+      {abortCause && (
+        <div className="seq-cause" role="alert">
+          <span className="seq-cause-k">Aborted by {abortCause.set ? `abort set ${abortCause.set}` : "abort condition"}</span>
+          <span className="seq-cause-v">
+            {abortCause.tag} = {abortCause.value} <span className="dim">limit {abortCause.limit}</span>
+          </span>
+        </div>
+      )}
+
       <div className="seq-actions">
         <button
           className={`btn seq-go ${state === "LOADED" && controlEnabled ? "confirm-ready" : ""}`}
@@ -205,7 +276,38 @@ export function SequencePanel() {
         </button>
       </div>
 
-      <div className={`seq-next ${hint ? "hint" : ""}`}>{hint || next}</div>
+      {hint && <div className="seq-next hint">{hint}</div>}
+
+      {watching && watchCfg && (
+        <div className="seq-watch" aria-label="abort conditions watched now">
+          <span className="seq-watch-label">Abort conditions</span>
+          {watchCfg.redlines.length > 0 && (
+            <span
+              className="chip ok"
+              title={`Always watched while armed:\n${watchCfg.redlines.map(limitText).join("\n")}`}
+            >
+              <span className="dot" />
+              always · {watchCfg.redlines.length}
+            </span>
+          )}
+          {Object.entries(watchCfg.abort_sets ?? {}).map(([name, limits]) => {
+            const on = activeSets.includes(name);
+            return (
+              <span
+                key={name}
+                className={`chip ${on ? "ok" : "off"}`}
+                title={`Abort set "${name}" is ${on ? "active" : "not active"}:\n${limits.map(limitText).join("\n")}`}
+              >
+                <span className="dot" />
+                {name} · {limits.length}
+              </span>
+            );
+          })}
+          {watchCfg.redlines.length === 0 && Object.keys(watchCfg.abort_sets ?? {}).length === 0 && (
+            <span className="dim">none defined</span>
+          )}
+        </div>
+      )}
 
       <div className="seq-scroll">
       {progress !== null && (
@@ -240,7 +342,7 @@ export function SequencePanel() {
           <div className="seq-preview-head">
             <span>{selectedLoaded ? "Loaded steps" : "Preview — not loaded yet"}</span>
             <span className="dim">
-              {preview.steps.length} steps · {fmtT(preview.steps[preview.steps.length - 1]?.t ?? 0)} s · abort{" "}
+              {fmtT(preview.steps[preview.steps.length - 1]?.t ?? 0)} s · abort{" "}
               {preview.abort.length} steps
             </span>
           </div>
@@ -274,36 +376,7 @@ export function SequencePanel() {
               ))}
             </tbody>
           </table>
-          {(preview.redlines.length > 0 ||
-            preview.preconditions.length > 0 ||
-            Object.keys(preview.abort_sets ?? {}).length > 0) && (
-            <div className="seq-report">
-              {preview.preconditions.map((r) => (
-                <span key={`p-${r.tag}`} className="chip" title="must hold before arming">
-                  needs {r.tag}
-                  {bound(r)}
-                </span>
-              ))}
-              {preview.redlines.map((r) => (
-                <span key={`r-${r.tag}`} className="chip" title="aborts the sequence when violated">
-                  aborts if {r.tag} leaves
-                  {bound(r)}
-                </span>
-              ))}
-              {Object.entries(preview.abort_sets ?? {}).flatMap(([name, limits]) =>
-                limits.map((r) => (
-                  <span
-                    key={`s-${name}-${r.tag}`}
-                    className="chip"
-                    title={`aborts the sequence when violated while abort set "${name}" is activated`}
-                  >
-                    {name}: aborts if {r.tag} leaves
-                    {bound(r)}
-                  </span>
-                )),
-              )}
-            </div>
-          )}
+          <Conditions cfg={preview} activeSets={watching ? activeSets : []} />
         </div>
       )}
       </div>

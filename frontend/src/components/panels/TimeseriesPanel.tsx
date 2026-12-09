@@ -11,7 +11,7 @@ import {
 import { seriesColor, token, useColorScheme } from "../../colors";
 import { buffers, onTick } from "../../databuf";
 import { useStore } from "../../store";
-import type { PanelConfig } from "../../types";
+import { abortCauseText, type PanelConfig } from "../../types";
 
 // series colours (fixed categorical order, validated light + dark steps)
 // and axis colours come from theme.css tokens, so charts follow the theme
@@ -60,7 +60,7 @@ function toMarker(e: { event: string; time: number; [k: string]: unknown }): Mar
         ? { t: e.time, letter: "A", color: token("--bad"), label: `${e.state} ${e.error ?? ""}` }
         : null;
     case "redline_tripped":
-      return { t: e.time, letter: "R", color: token("--warn"), label: String(e.reason ?? "redline") };
+      return { t: e.time, letter: "R", color: token("--warn"), label: `abort condition ${abortCauseText(e)}` };
     default:
       return null;
   }

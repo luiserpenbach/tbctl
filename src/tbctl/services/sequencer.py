@@ -123,6 +123,7 @@ class SequencerService:
         ):
             raise SequencerError(f"cannot load while {st.name}")
         await asyncio.to_thread(self.check_interp_version)
+        self.redlines.clear_trip()  # a new load starts without an old abort cause
 
         loaded_file = self._bundle.sequences[name]
         compiled = compile_sequence(loaded_file.model, self._bundle.channels.model)
@@ -254,6 +255,7 @@ class SequencerService:
             raise SequencerError(f"cannot reset while {st.name}")
         await self._heartbeat.stop()
         self.redlines.disarm()
+        self.redlines.clear_trip()
         if st != SeqState.IDLE:
             await asyncio.to_thread(self._write, "CMD", Cmd.RESET)
             await self._await_state(SeqState.IDLE)
