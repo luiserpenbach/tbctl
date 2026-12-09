@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   abortSequence,
   armSequence,
@@ -14,6 +14,7 @@ import {
 } from "../../api";
 import { isConfirmClick, useHint } from "../../confirm";
 import { useStore } from "../../store";
+import { seqErrorText } from "../../types";
 
 const fmtT = (t: number) => (Number.isInteger(t) ? t.toFixed(1) : String(+t.toFixed(3)));
 const bound = (b: BoundCfg) =>
@@ -173,6 +174,14 @@ export function SequencePanel() {
     state === "ABORTING" || state === "ABORTED"
       ? (seq?.abort_cause ?? status?.sequencer.abort_cause ?? null)
       : null;
+  // while it runs: the step reached last is marked and kept in view
+  const stepsLive = state === "RUNNING" && selectedLoaded && preview?.name === selected;
+  const elapsedMs = seq?.elapsed_ms ?? 0;
+  const curStep = stepsLive ? (preview?.steps ?? []).reduce((cur, st, i) => (st.t * 1000 <= elapsedMs ? i : cur), -1) : -1;
+  const curRowRef = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    if (curStep >= 0) curRowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [curStep]);
   const limitText = (b: BoundCfg) => `${b.tag}${bound(b)}`;
 
   return (
@@ -213,7 +222,12 @@ export function SequencePanel() {
 
       <div className={`seq-hero state-${state}`}>
         <span className="seq-state-word">{state}</span>
-        {seq && seq.error !== "NONE" && <span className="chip bad"><span className="dot" />{seq.error}</span>}
+        {seq && seq.error !== "NONE" && !abortCause && (
+          <span className="chip bad" title={seq.error}>
+            <span className="dot" />
+            {seqErrorText(seq.error)}
+          </span>
+        )}
         <div className="seq-meta">
           {live ? (
             <>
@@ -221,7 +235,7 @@ export function SequencePanel() {
               <span className="v">T+ {((seq?.elapsed_ms ?? 0) / 1000).toFixed(2)} s</span>
             </>
           ) : (
-            <span className="v">{loadedName || "—"}</span>
+            loadedName && state !== "IDLE" && <span className="v">{loadedName}</span>
           )}
         </div>
         {canReset && (
@@ -244,11 +258,13 @@ export function SequencePanel() {
         </div>
       )}
 
+      {/* nothing to arm or start while it runs: the row comes back afterwards */}
+      {!live && (
       <div className="seq-actions">
         <button
           className={`btn seq-go ${state === "LOADED" && controlEnabled ? "confirm-ready" : ""}`}
           disabled={state !== "LOADED" || !controlEnabled}
-          title={!controlEnabled ? "enable control mode first" : "Ctrl+click to arm"}
+          title={!controlEnabled ? "Control is off: switch it on first (top bar)" : "Ctrl+click to arm"}
           onClick={(ev) =>
             isConfirmClick(ev)
               ? run(async () => armSequence(selected))
@@ -275,6 +291,7 @@ export function SequencePanel() {
           Run
         </button>
       </div>
+      )}
 
       {hint && <div className="seq-next hint">{hint}</div>}
 
@@ -350,7 +367,11 @@ export function SequencePanel() {
           <table className="seq-preview-table">
             <tbody>
               {preview.steps.map((st, i) => (
-                <tr key={i}>
+                <tr
+                  key={i}
+                  ref={i === curStep ? curRowRef : undefined}
+                  className={i === curStep ? "cur" : i < curStep ? "done" : undefined}
+                >
                   <td className="t">T+{fmtT(st.t)} s</td>
                   <td>
                     {Object.entries(st.set).length === 0 &&
@@ -381,12 +402,15 @@ export function SequencePanel() {
       )}
       </div>
 
+      {/* only while there is something to abort; the top bar shows the same key */}
+      {(state === "ARMED" || state === "RUNNING") && (
       <button className="abort-btn" onClick={doAbort} title="also: press Esc twice">
         <span className="abort-key">
           ABORT
           <span className="abort-hint">ESC ESC</span>
         </span>
       </button>
+      )}
     </div>
   );
 }

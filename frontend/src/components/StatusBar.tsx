@@ -147,17 +147,14 @@ function ThemeSwitch() {
     <div className="theme-menu" ref={ref}>
       <button
         type="button"
-        className="theme-btn"
-        title="Theme"
+        className="icon-btn"
+        title={`Theme: ${current[1]}`}
+        aria-label={`Theme: ${current[1]}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
         {THEME_ICONS[pref]}
-        {current[1]}
-        <svg className="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
       </button>
       {open && (
         <div className="nav-pop" role="menu" aria-label="Theme">
@@ -292,9 +289,12 @@ export function StatusBar() {
   const recLabel = !recording ? "Off" : recStart ? hms(Math.max(0, Date.now() / 1000 - recStart)) : "On";
   const control = status?.control_enabled ?? false;
   const mode = status?.device.mode ?? "t7";
-  const deviceLabel = !deviceOk
-    ? "Lost"
-    : mode === "ethernet"
+  // one indicator for the whole chain browser -> node -> T7
+  const deviceLabel = !hbFresh
+    ? "No link"
+    : !deviceOk
+      ? "Lost"
+      : mode === "ethernet"
       ? (status?.device.ip ?? "Ethernet")
       : mode === "usb"
         ? "USB"
@@ -311,15 +311,10 @@ export function StatusBar() {
           <path d="M9 4.5v15" />
         </svg>
       </button>
-      <div className="brand">
+      <div className="brand" title={status?.version ? `Software version ${status.version}` : undefined}>
         <span className="brand-name">
           Hopper <span className="brand-op">Operator</span>
         </span>
-        {status?.version && (
-          <span className="brand-ver" title="Version of the software the node runs (commit)">
-            {status.version}
-          </span>
-        )}
       </div>
       <nav className="nav">
         {NAV.map(([v, label]) => (
@@ -335,11 +330,18 @@ export function StatusBar() {
         <Ann
           k="T7"
           v={deviceLabel}
-          tone={!deviceOk ? "bad" : status?.device.sim ? "warn" : "ok"}
+          tone={!hbFresh || !deviceOk ? "bad" : status?.device.sim ? "warn" : "ok"}
           onClick={() => setConnOpen(true)}
-          title={status?.device.sim ? "simulator: no hardware — connection settings" : "connection settings"}
+          title={
+            !hbFresh
+              ? "no live data from the node — connection settings"
+              : !deviceOk
+                ? "the node cannot reach the T7 — connection settings"
+                : status?.device.sim
+                  ? "simulator: no hardware — connection settings"
+                  : "connection settings"
+          }
         />
-        <Ann k="Link" v={hbFresh ? "Up" : "Down"} tone={hbFresh ? "ok" : "bad"} />
         <Ann k="Seq" v={seqState} tone={SEQ_TONE[seqState] ?? ""} />
         <Ann
           k="Rec"
@@ -350,10 +352,10 @@ export function StatusBar() {
         />
         <Ann
           k="Control"
-          v={control ? "Live" : "Safe"}
+          v={control ? "On" : "Off"}
           tone={control ? "warn" : ""}
           onClick={toggleControl}
-          title="gates manual valves and ARM — click to toggle"
+          title={control ? "Control is on: valves can be switched and sequences armed — click to turn off" : "Control is off: valves and Arm are locked — click to turn on"}
         />
       </div>
       {(seqState === "ARMED" || seqState === "RUNNING") && (
