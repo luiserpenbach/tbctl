@@ -21,6 +21,8 @@ export const isReadable = (c: ChannelInfo) =>
 
 export interface NodeStatus {
   time: number;
+  /** commit of the code the node runs (short hash), "unknown" if it cannot tell */
+  version?: string;
   device: { connected: boolean; ip: string; sim: boolean; mode: "sim" | "usb" | "ethernet" };
   sequencer: {
     state: string;

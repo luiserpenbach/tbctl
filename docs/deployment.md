@@ -72,12 +72,13 @@ uv venv --python 3.12 && uv sync --extra hw
 uv run tbctl validate --config-dir configs      # must print "all configs valid"
 ```
 
-Frontend: copy a prebuilt `frontend/dist/` from CI or a dev machine, or
-build on the Pi (adds ~5 min):
+Frontend: check out the `release` branch, which CI builds on every merge to
+`main` (main plus the built `frontend/dist/`), so the Pi needs no Node.js:
 
 ```bash
-sudo apt install -y nodejs npm   # or use nvm for node 20+
-cd frontend && npm ci && npm run build && cd ..
+sudo -u tbctl git -C /opt/tbctl fetch origin release
+sudo -u tbctl git -C /opt/tbctl checkout -B release FETCH_HEAD
+sudo install -m 755 /opt/tbctl/deploy/tbctl-update /usr/local/bin/tbctl-update
 ```
 
 ## 6. USB SSD data path (3 min)
@@ -195,12 +196,52 @@ for UI work away from the bench. For a permanent training setup, add
 ## Updating
 
 ```bash
-cd /opt/tbctl && git pull
-uv sync --extra hw
-uv run tbctl codegen --check          # regenerate + redeploy Lua if this fails
-uv run tbctl validate --config-dir configs
-sudo systemctl restart tbctl-node
+sudo tbctl-update            # or: sudo tbctl-update --check, to only look
 ```
+
+`deploy/tbctl-update` does the whole update and stops with a plain message
+when something is in the way:
+
+1. It refuses unless the sequencer is IDLE and no recording is on.
+2. It fetches the `release` branch (built by CI from `main`, with the
+   frontend already built) and checks it out.
+3. It syncs the Python packages, only if `uv.lock` changed.
+4. It validates the live configs with the new code. If they are not valid it
+   puts the old code back and does not restart.
+5. It restarts `tbctl-node`, waits for the API and prints the running
+   version. The same version is in `/api/status` (`version`) and next to the
+   name in the top bar.
+
+It never talks to the T7. If the Lua firmware or the registers changed it
+says so; run `uv run tbctl deploy-lua` yourself when the bench is safe.
+
+The installed copy in `/usr/local/bin` is owned by root on purpose (the
+checkout belongs to `tbctl`, and the script runs as root). When the script
+itself changes, the update says so and prints the install command.
+
+### Live configs outside the checkout
+
+The dashboard, P&ID, channel and sequence editors write into the config
+directory. If that directory is inside `/opt/tbctl`, those edits are local
+changes in the git checkout, and an update that touches the same file stops
+at step 2. Keep the live configs on the data disk instead:
+
+```bash
+sudo systemctl stop tbctl-node
+sudo -u tbctl cp -a /opt/tbctl/configs /data/tbctl/configs
+sudo systemctl edit tbctl-node
+```
+
+In the editor, override the start command with the new directory:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/opt/tbctl/.venv/bin/tbctl-node     --config-dir /data/tbctl/configs     --data-dir /data/tbctl/runs     --log-dir /data/tbctl/logs     --host 127.0.0.1 --host 192.168.10.10 --port 8000
+```
+
+Then `sudo systemctl start tbctl-node`. `/data/tbctl` is already writable for
+the service. Back this directory up with the runs: it is no longer in git.
 
 ## Troubleshooting
 

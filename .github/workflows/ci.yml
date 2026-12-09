@@ -45,3 +45,33 @@ jobs:
       - run: npm ci
       - name: Type-check + build
         run: npm run build
+
+  # main plus the built frontend, published as branch `release`. The bench
+  # node checks this branch out (deploy/tbctl-update), so it needs neither
+  # Node.js nor a copy step. RELEASE holds the commit of main it was built from.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [python, frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Publish release branch
+        run: |
+          short=$(git rev-parse --short=7 HEAD)
+          printf '%s\n' "$short" > RELEASE
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B release
+          git add -f frontend/dist RELEASE
+          git commit -m "release $short: main with built frontend"
+          git push --force origin release

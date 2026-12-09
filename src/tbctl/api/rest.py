@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from tbctl.hw.registers_gen import REG_NAME, SeqError, SeqState
+from tbctl.version import code_version
 
 if TYPE_CHECKING:
     from tbctl.node import NodeContext
@@ -139,6 +140,7 @@ def build_router(ctx: NodeContext) -> APIRouter:
             }
         return {
             "time": time.time(),
+            "version": code_version(),
             "device": {
                 "connected": ctx.iface.connected and device_error is None,
                 "ip": chmap.device.ip,
