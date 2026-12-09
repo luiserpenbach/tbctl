@@ -50,6 +50,12 @@ class RedlineWatcher:
         self._schedule: list[tuple[float, str, bool]] = []  # (t_s after FIRE, set, active)
         self._next = 0  # next schedule entry to apply
         self._t0: float | None = None  # epoch of FIRE, None until the run starts
+        # Confirmation steps hold the sequence: planned times (s after FIRE)
+        # of the steps that wait, how many were released, and by how much the
+        # rest of the schedule is shifted so far.
+        self._holds: list[float] = []
+        self._released = 0
+        self._delay_s = 0.0
         self._active_sets: list[str] = []  # in activation order
         # (set name or None, redline idx) -> epoch of streak start
         self._first_violation: dict[tuple[str | None, int], float] = {}
@@ -86,6 +92,7 @@ class RedlineWatcher:
         redlines: list[Redline],
         sets: dict[str, list[Redline]] | None = None,
         schedule: list[tuple[float, str, bool]] | None = None,
+        holds: list[float] | None = None,
     ) -> None:
         """Start watching. Called by the sequencer at ARM.
 
@@ -104,6 +111,9 @@ class RedlineWatcher:
         self._schedule = [e for e in schedule if e[1] in self._sets]
         self._next = 0
         self._t0 = None
+        self._holds = sorted(holds or [])
+        self._released = 0
+        self._delay_s = 0.0
         self._active_sets = []
         self._first_violation = {}
         self._tripped = False
@@ -118,6 +128,24 @@ class RedlineWatcher:
         """The sequence was fired: abort-set switch times count from here."""
         if self.armed:
             self._t0 = time.time() if t0 is None else t0
+
+    def release_hold(self, now: float | None = None) -> None:
+        """The operator confirmed the step the sequence was waiting at: the
+        rest of the schedule moves back by the time the wait took."""
+        if self._t0 is None or self._released >= len(self._holds):
+            return
+        now = time.time() if now is None else now
+        self._delay_s = max(0.0, now - self._t0 - self._holds[self._released])
+        self._released += 1
+
+    def _sequence_time(self, elapsed_s: float) -> float:
+        """Time on the sequence's own plan: wall time since FIRE without the
+        waits for confirmation. It stops just before a step that still waits,
+        so nothing scheduled at or after that step is applied early."""
+        t = elapsed_s - self._delay_s
+        if self._released < len(self._holds) and t >= self._holds[self._released]:
+            t = self._holds[self._released] - 1e-6
+        return t
 
     def disarm(self) -> None:
         if self._unsubscribe is not None:
@@ -138,7 +166,7 @@ class RedlineWatcher:
         if self._tripped:
             return
         if self._t0 is not None and len(t):
-            self._advance(float(t[-1]) - self._t0)
+            self._advance(self._sequence_time(float(t[-1]) - self._t0))
         watched: list[tuple[str | None, int, Redline]] = [
             (None, i, rl) for i, rl in enumerate(self._redlines)
         ]

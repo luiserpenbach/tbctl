@@ -121,7 +121,11 @@ class WsHub:
                         redlines = self._ctx.sequencer.redlines
                         seq_status["redlines_armed"] = redlines.armed
                         seq_status["abort_sets"] = list(redlines.active_sets)
-                        seq_status["abort_cause"] = redlines.last_trip
+                        seq_status["abort_cause"] = (
+                            redlines.last_trip or self._ctx.sequencer.abort_note
+                        )
+                        # the confirmation the sequence is waiting for, or None
+                        seq_status["confirm"] = self._ctx.sequencer.confirm_status()
             if not self._clients:
                 continue
             for c in list(self._clients):

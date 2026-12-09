@@ -62,4 +62,4 @@ def test_generated_python_importable():
     assert rg.SeqError.IGNITER_GUARD == 4
     assert rg.REG_NAME["CMD"] == "USER_RAM0_U16"
     assert rg.REG_ADDR["ELAPSED_MS"] == 46100
-    assert rg.INTERP_VERSION == 2
+    assert rg.INTERP_VERSION == 3

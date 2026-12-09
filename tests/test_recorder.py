@@ -54,7 +54,7 @@ async def test_record_and_reopen(rig):
         assert f.attrs["operator"] == "luis"
         assert f.attrs["tbctl_git_hash"] == "deadbeef"
         assert len(f.attrs["channels_sha256"]) == 64
-        assert f.attrs["interp_version"] == 2
+        assert f.attrs["interp_version"] == 3
         g = f["groups"]["default"]
         assert list(g.attrs["tags"])
         assert "valve.ox_main" in list(g.attrs["tags"])  # output states recorded

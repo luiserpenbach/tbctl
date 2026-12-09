@@ -56,6 +56,9 @@ class CompiledSequence:
             "igniter_mask": self.table.igniter_mask,
             "crc16": self.table.crc16,
             "size_bytes": len(self.table.pack()),
+            # 1-based numbers of the steps that wait for a confirmation; the
+            # durations above do not include those waits
+            "confirm_steps": [i + 1 for i, s in enumerate(self.table.steps) if s.hold],
             "warnings": self.warnings,
         }
 
@@ -84,7 +87,8 @@ def _expand(
             active = value in ("open", "on")
             level = chmap.active_level(ch) if active else 1 - chmap.active_level(ch)
             word = (word | (1 << bit)) if level else (word & ~(1 << bit))
-        out.append(Step(t_ms, word & OUTPUT_WORD_MASK))
+        hold = getattr(step, "confirm", None) is not None
+        out.append(Step(t_ms, word & OUTPUT_WORD_MASK, hold))
     return out
 
 
@@ -170,6 +174,14 @@ def compile_sequence(seq: Sequence, chmap: ChannelMap) -> CompiledSequence:
             if on_ms > igniter_guard_ms:
                 errors.append(
                     f"{what}: igniter on for {on_ms} ms in table, exceeds max_on_ms {igniter_guard_ms}"
+                )
+        # a confirmation can take any time: the igniter must be off while waiting
+        for i, s in enumerate(main):
+            before = main[i - 1].dio_word if i else safe_word
+            if s.hold and (before & igniter_mask) != (safe_word & igniter_mask):
+                errors.append(
+                    f"steps[{i}]: the igniter is on while the sequence waits for the "
+                    "confirmation. Switch it off in an earlier step."
                 )
 
     if errors:

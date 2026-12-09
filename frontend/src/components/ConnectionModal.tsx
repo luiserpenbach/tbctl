@@ -10,9 +10,16 @@ interface ConnInfo {
   last_error: string | null;
   stream: { running: boolean; scan_rate_hz: number; sample_count: number };
   device: { serial?: number; firmware?: number; temp_degc?: number; error?: string };
-  interpreter: { version?: number; expected?: number; ok?: boolean; error?: string };
+  interpreter: { version?: number; expected?: number; ok?: boolean; outdated?: boolean; error?: string };
   watchdog_enabled: boolean | null;
+  watchdog_timeout_s: number;
+  // start-up default from channels.yaml
+  default: { connection: string; ip: string };
+  // only in the answer to a switch
+  default_saved?: { saved: boolean; error?: string };
 }
+
+const MODE_NAME = { sim: "Simulator", usb: "USB", ethernet: "Ethernet" } as const;
 
 export function ConnectionModal({ onClose }: { onClose: () => void }) {
   const [info, setInfo] = useState<ConnInfo | null>(null);
@@ -38,10 +45,18 @@ export function ConnectionModal({ onClose }: { onClose: () => void }) {
 
   const doSwitch = async (mode: "sim" | "usb" | "ethernet") => {
     setBusy(true);
-    setMsg(`switching to ${mode}…`);
+    setMsg(`Switching to ${MODE_NAME[mode]}…`);
     try {
-      await post("/api/connection", { mode, ip: mode === "ethernet" ? ip : null });
-      setMsg(`switched to ${mode}`);
+      const r = await post<ConnInfo>("/api/connection", { mode, ip: mode === "ethernet" ? ip : null });
+      const saved = r.default_saved;
+      setMsg(
+        `Now on ${MODE_NAME[mode]}.` +
+          (saved?.saved
+            ? " Saved as the start-up default."
+            : saved?.error
+              ? ` Not saved as the start-up default: ${saved.error}`
+              : ""),
+      );
     } catch (e) {
       setMsg(String(e).replace(/^Error: /, ""));
     } finally {
@@ -52,10 +67,10 @@ export function ConnectionModal({ onClose }: { onClose: () => void }) {
 
   const doDeploy = async () => {
     setBusy(true);
-    setMsg("deploying sequencer.lua…");
+    setMsg("Deploying sequencer.lua…");
     try {
       const r = (await post("/api/connection/deploy-lua")) as { interp_version: number };
-      setMsg(`deployed, interp_version ${r.interp_version}, watchdog armed`);
+      setMsg(`Deployed sequencer.lua (version ${r.interp_version}). Watchdog armed.`);
     } catch (e) {
       setMsg(String(e).replace(/^Error: /, ""));
     } finally {
@@ -76,28 +91,39 @@ export function ConnectionModal({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-title">connection</div>
+        <div className="modal-title">Connection</div>
         {info && (
           <>
-            {row("mode", info.mode.toUpperCase())}
+            {row("Connected via", info.mode === "ethernet" ? `Ethernet ${info.ip}` : MODE_NAME[info.mode])}
             {row(
-              "device",
+              "Device",
               info.device.error
-                ? `unreachable: ${info.device.error.slice(0, 60)}`
-                : `T7 #${info.device.serial} fw ${info.device.firmware} · ${info.device.temp_degc}°C`,
+                ? `not reachable: ${info.device.error.slice(0, 60)}`
+                : `T7 #${info.device.serial}, firmware ${info.device.firmware}, ${info.device.temp_degc} °C`,
             )}
             {row(
-              "interpreter",
+              "Sequencer script",
               info.interpreter.error
                 ? "unknown"
-                : info.interpreter.ok
-                  ? `v${info.interpreter.version} ✓`
-                  : `v${info.interpreter.version} (expect v${info.interpreter.expected}) ✗`,
+                : info.interpreter.outdated
+                  ? `version ${info.interpreter.version}: works, but confirmation steps need version ${info.interpreter.expected} (deploy below)`
+                  : info.interpreter.ok
+                    ? `version ${info.interpreter.version}, ok`
+                  : `version ${info.interpreter.version}, needs version ${info.interpreter.expected}`,
             )}
-            {row("watchdog", info.watchdog_enabled === null ? "?" : info.watchdog_enabled ? "armed" : "OFF")}
             {row(
-              "stream",
-              `${info.stream.running ? "running" : "stopped"} @ ${info.stream.scan_rate_hz} Hz · ${info.stream.sample_count} samples`,
+              "Watchdog",
+              `${info.watchdog_timeout_s} s, ${info.watchdog_enabled === null ? "state unknown" : info.watchdog_enabled ? "armed" : "not armed"}`,
+            )}
+            {row(
+              "Data stream",
+              info.stream.running ? `running at ${info.stream.scan_rate_hz} Hz` : "stopped",
+            )}
+            {row(
+              "Start-up default",
+              info.default.connection === "ethernet"
+                ? `Ethernet ${info.default.ip}`
+                : info.default.connection.toUpperCase(),
             )}
             <hr style={{ border: "none", borderTop: "1px solid var(--border)", width: "100%" }} />
             <div className="modal-row">
@@ -106,7 +132,7 @@ export function ConnectionModal({ onClose }: { onClose: () => void }) {
                 disabled={busy}
                 onClick={() => doSwitch("sim")}
               >
-                SIM
+                Simulator
               </button>
               <button
                 className={`btn ${info.mode === "usb" ? "active" : ""}`}
@@ -120,30 +146,33 @@ export function ConnectionModal({ onClose }: { onClose: () => void }) {
                 disabled={busy}
                 onClick={() => doSwitch("ethernet")}
               >
-                ETHERNET
+                Ethernet
               </button>
               <input
                 className="modal-input"
                 style={{ width: 120 }}
                 value={ip}
                 onChange={(e) => setIp(e.target.value)}
-                placeholder="device ip"
+                placeholder="Device IP"
+                aria-label="Device IP for Ethernet"
               />
+            </div>
+            <div className="sq-hint">
+              USB and Ethernet are remembered for the next start, the simulator is not. Switching
+              needs: sequencer idle, no recording, control mode off.
             </div>
             <div className="modal-row">
               <button className="btn" disabled={busy || info.sim} onClick={doDeploy}>
-                deploy sequencer.lua + arm watchdog
+                Deploy sequencer.lua + arm watchdog
               </button>
             </div>
-            <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
-              switching requires: sequencer IDLE, not recording, control mode off
-            </div>
+            <div className="sq-hint">The watchdog time is set in channels.yaml.</div>
           </>
         )}
-        {msg && <div style={{ fontSize: 11, color: "var(--amber)", whiteSpace: "pre-wrap" }}>{msg}</div>}
+        {msg && <div className="ch-msg">{msg}</div>}
         <div className="modal-actions">
           <button className="btn" onClick={onClose}>
-            close
+            Close
           </button>
         </div>
       </div>

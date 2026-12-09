@@ -93,6 +93,9 @@ export function RecorderControls({ onOpenRuns }: { onOpenRuns?: () => void }) {
             <span className="rec-since">since {rec.t_start ? fmtDateTime(rec.t_start) : "—"}</span>
           </div>
           <div className="rec-timer">{new Date(elapsed * 1000).toISOString().slice(11, 19)}</div>
+          {rec.auto && (
+            <div className="sq-hint">Started when the sequence was armed. Stops by itself 10 s after the sequence ends.</div>
+          )}
           <div style={{ display: "flex", gap: 6 }}>
             <input
               placeholder="Note at this moment…"
@@ -126,6 +129,7 @@ export function RecorderControls({ onOpenRuns }: { onOpenRuns?: () => void }) {
               )}
             </div>
           )}
+          <div className="sq-hint">Arming a sequence starts a recording by itself. Use this for anything else.</div>
           <label className="rec-field">
             <span>Operator</span>
             <input placeholder="optional" value={operator} onChange={(e) => setOperator(e.target.value)} />

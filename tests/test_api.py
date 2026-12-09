@@ -31,7 +31,7 @@ async def test_status(app_ctx):
     assert body["device"]["connected"] is True
     assert isinstance(body["version"], str) and body["version"]
     assert body["sequencer"]["state"] == "IDLE"
-    assert body["sequencer"]["interp_version"] == 2
+    assert body["sequencer"]["interp_version"] == 3
     assert body["acquisition"]["running"] is True
     assert body["outputs"]["valve.ox_main"] == "closed"
     assert body["outputs"]["valve.ox_vent"] == "open"  # NC vent fails open

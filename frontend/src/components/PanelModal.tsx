@@ -7,6 +7,7 @@ import { PANEL_TITLES } from "./DashboardGrid";
 const PANEL_TYPES: PanelConfig["type"][] = [
   "timeseries",
   "value_table",
+  "readout",
   "valve_panel",
   "sequence_panel",
   "raw_table",
@@ -16,7 +17,7 @@ const PANEL_TYPES: PanelConfig["type"][] = [
   "xy",
 ];
 
-const NEEDS_CHANNELS = new Set(["timeseries", "value_table"]);
+const NEEDS_CHANNELS = new Set(["timeseries", "value_table", "readout"]);
 
 function ChannelPicker({
   selected,
@@ -198,7 +199,7 @@ export function PanelModal({
           <ChannelPicker
             selected={channels}
             onChange={setChannels}
-            allowGlobs={type === "value_table"}
+            allowGlobs={type === "value_table" || type === "readout"}
           />
         )}
         {type === "xy" && (

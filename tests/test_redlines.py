@@ -58,6 +58,9 @@ async def node(tmp_path):
     await ctx.acq.start()
     yield ctx
     await ctx.sequencer.shutdown()
+    await ctx.auto_record.shutdown()
+    if ctx.recorder.active:
+        await ctx.recorder.stop_run()
     await ctx.acq.stop()
     ctx.iface.close()
 

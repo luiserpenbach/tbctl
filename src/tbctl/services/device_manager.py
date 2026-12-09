@@ -196,6 +196,12 @@ class DeviceManager:
             "connected": self.device.connected and self._acq.stream_ok,
             "sim": self.device.is_sim,
             "last_error": self.last_error,
+            # start-up default and watchdog timeout as set in channels.yaml
+            "default": {
+                "connection": self._chmap.device.connection,
+                "ip": self._chmap.device.ip,
+            },
+            "watchdog_timeout_s": self._chmap.device.watchdog_timeout_s,
             "switched_at": self.switched_at,
             "stream": {
                 "running": self._acq.running,
@@ -223,12 +229,15 @@ class DeviceManager:
             out["device"] = {"error": str(e)}
         try:
             from tbctl.hw.registers_gen import INTERP_VERSION, REG_NAME
+            from tbctl.seqtable import MIN_INTERP_VERSION
 
             v = int(self.device.read_name(REG_NAME["INTERP_VERSION"]))
             out["interpreter"] = {
                 "version": v,
                 "expected": INTERP_VERSION,
-                "ok": v == INTERP_VERSION,
+                "ok": MIN_INTERP_VERSION <= v <= INTERP_VERSION,
+                # an older script runs everything but confirmation steps
+                "outdated": MIN_INTERP_VERSION <= v < INTERP_VERSION,
             }
         except Exception as e:
             out["interpreter"] = {"error": str(e)}

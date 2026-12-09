@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   abortSequence,
+  confirmSequence,
   armSequence,
   fetchSequenceConfig,
   fetchSequences,
@@ -13,16 +14,50 @@ import {
   type SequenceInfo,
 } from "../../api";
 import { isConfirmClick, useHint } from "../../confirm";
+import { buffers, onSlowTick } from "../../databuf";
+import { checkLimit, setLimits } from "../../limits";
 import { useStore } from "../../store";
 import { seqErrorText } from "../../types";
+import { LiveValue } from "../LiveValue";
 
 const fmtT = (t: number) => (Number.isInteger(t) ? t.toFixed(1) : String(+t.toFixed(3)));
 const bound = (b: BoundCfg) =>
   `${b.min != null ? ` ≥ ${b.min}` : ""}${b.min != null && b.max != null ? " and" : ""}${b.max != null ? ` ≤ ${b.max}` : ""}`;
 
+const NO_LIMITS: BoundCfg[] = [];
+
+/** Go / no-go for arming: the preconditions the live values do not meet
+ *  right now, one short line each. Re-evaluated at 10 Hz, re-renders only
+ *  when the answer changes. */
+function useNoGo(pre: BoundCfg[], nameOf: (tag: string) => string): string[] {
+  const [fails, setFails] = useState<string[]>([]);
+  useEffect(() => {
+    const check = () => {
+      const next = pre.flatMap((p) => {
+        const v = buffers.latest(p.tag);
+        if (v === null) return [`${nameOf(p.tag)}: no data`];
+        return checkLimit(v, p) === "out" ? [`${nameOf(p.tag)} is ${v.toFixed(2)}, needs${bound(p)}`] : [];
+      });
+      setFails((cur) => (cur.join("|") === next.join("|") ? cur : next));
+    };
+    check();
+    return onSlowTick(check);
+  }, [pre, nameOf]);
+  return fails;
+}
+
 /** Limits of the sequence as a table, one tab per group (before arming,
- *  always active, and each named abort set). */
-function Conditions({ cfg, activeSets }: { cfg: SequenceConfig; activeSets: string[] }) {
+ *  always active, and each named abort set). `nogo`: unmet preconditions
+ *  while the sequence is loaded, null when that does not apply. */
+function Conditions({
+  cfg,
+  activeSets,
+  nogo,
+}: {
+  cfg: SequenceConfig;
+  activeSets: string[];
+  nogo: string[] | null;
+}) {
   const groups = [
     { id: "pre", label: "Before arming", hint: "Must hold to arm.", rows: cfg.preconditions, hold: false },
     { id: "always", label: "Always", hint: "Aborts when violated, from arming to the end.", rows: cfg.redlines, hold: true },
@@ -52,6 +87,12 @@ function Conditions({ cfg, activeSets }: { cfg: SequenceConfig; activeSets: stri
             {g.id.startsWith("set:") && activeSets.includes(g.label) && (
               <span className="seq-cond-live" title="active now" />
             )}
+            {g.id === "pre" && nogo != null && (
+              <span
+                className={`seq-cond-live${nogo.length ? " bad" : ""}`}
+                title={nogo.length ? "not met right now" : "all met right now"}
+              />
+            )}
             {g.label}
             <span className="seq-cond-count">{g.rows.length}</span>
           </button>
@@ -66,6 +107,7 @@ function Conditions({ cfg, activeSets }: { cfg: SequenceConfig; activeSets: stri
               <th className="n">Min</th>
               <th className="n">Max</th>
               {cur.hold && <th className="n" title="how long the value must stay outside before it aborts">Hold</th>}
+              <th className="n">Now</th>
             </tr>
           </thead>
           <tbody>
@@ -75,6 +117,17 @@ function Conditions({ cfg, activeSets }: { cfg: SequenceConfig; activeSets: stri
                 <td className="n">{num(r.min)}</td>
                 <td className="n">{num(r.max)}</td>
                 {cur.hold && <td className="n">{r.persist_ms != null ? `${r.persist_ms} ms` : num()}</td>}
+                <td className="n now">
+                  <LiveValue
+                    tag={r.tag}
+                    format={(v) => (v === null ? "—" : v.toFixed(2))}
+                    onUpdate={(el, v) => {
+                      const s = v === null ? "out" : checkLimit(v, r);
+                      el.classList.toggle("lim-out", s === "out");
+                      el.classList.toggle("lim-ok", s !== "out");
+                    }}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -176,13 +229,43 @@ export function SequencePanel() {
       : null;
   // while it runs: the step reached last is marked and kept in view
   const stepsLive = state === "RUNNING" && selectedLoaded && preview?.name === selected;
-  const elapsedMs = seq?.elapsed_ms ?? 0;
-  const curStep = stepsLive ? (preview?.steps ?? []).reduce((cur, st, i) => (st.t * 1000 <= elapsedMs ? i : cur), -1) : -1;
+  // the T7 reports the next step it will apply (1-based), so the one reached
+  // last is two below; this also holds while it waits for a confirmation
+  const curStep = stepsLive ? (seq?.cur_step ?? 1) - 2 : -1;
+  const confirm = state === "RUNNING" ? (seq?.confirm ?? null) : null;
+  const confirmLeft = confirm ? Math.max(0, Math.ceil(confirm.timeout_s - confirm.waited_s)) : 0;
   const curRowRef = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
     if (curStep >= 0) curRowRef.current?.scrollIntoView({ block: "nearest" });
   }, [curStep]);
   const limitText = (b: BoundCfg) => `${b.tag}${bound(b)}`;
+
+  // Limits that apply right now, shared with the value panels for colouring:
+  // the preconditions while loaded, the watched abort conditions while armed
+  // or running.
+  const nowLimits = useMemo<BoundCfg[]>(() => {
+    if (!watchCfg) return [];
+    if (state === "LOADED") return watchCfg.preconditions;
+    if (!watching) return [];
+    return [
+      ...watchCfg.redlines,
+      ...activeSets.flatMap((n) => watchCfg.abort_sets?.[n] ?? []),
+    ];
+    // activeSets is a fresh array on every status message
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchCfg, state, watching, activeSets.join(",")]);
+  useEffect(() => {
+    setLimits(nowLimits);
+    return () => setLimits([]);
+  }, [nowLimits]);
+  // go / no-go: which preconditions the live values do not meet right now
+  const channels = useStore((s) => s.channels);
+  const channelName = useCallback(
+    (tag: string) => channels.find((c) => c.tag === tag)?.name || tag,
+    [channels],
+  );
+  const preconditions = state === "LOADED" && watchCfg ? watchCfg.preconditions : NO_LIMITS;
+  const nogo = useNoGo(preconditions, channelName);
 
   return (
     <div className="seq-panel">
@@ -251,10 +334,44 @@ export function SequencePanel() {
 
       {abortCause && (
         <div className="seq-cause" role="alert">
-          <span className="seq-cause-k">Aborted by {abortCause.set ? `abort set ${abortCause.set}` : "abort condition"}</span>
-          <span className="seq-cause-v">
-            {abortCause.tag} = {abortCause.value} <span className="dim">limit {abortCause.limit}</span>
-          </span>
+          {abortCause.text ? (
+            <>
+              <span className="seq-cause-k">Aborted by the node</span>
+              <span className="seq-cause-v">{abortCause.text}</span>
+            </>
+          ) : (
+            <>
+              <span className="seq-cause-k">
+                Aborted by {abortCause.set ? `abort set ${abortCause.set}` : "abort condition"}
+              </span>
+              <span className="seq-cause-v">
+                {abortCause.tag} = {abortCause.value} <span className="dim">limit {abortCause.limit}</span>
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
+      {confirm && (
+        <div className="seq-confirm" role="alert">
+          <span className="seq-confirm-k">Step {confirm.step} waits for your confirmation</span>
+          <span className="seq-confirm-text">{confirm.text}</span>
+          <div className="seq-confirm-row">
+            <button
+              className="btn seq-go confirm-ready"
+              title="Ctrl+click to confirm and continue the sequence"
+              onClick={(ev) =>
+                isConfirmClick(ev)
+                  ? run(async () => confirmSequence())
+                  : setHint("Hold Ctrl and click Confirm to continue the sequence")
+              }
+            >
+              Confirm
+            </button>
+            <span className={`seq-confirm-left${confirmLeft <= 10 ? " soon" : ""}`}>
+              aborts in {confirmLeft} s
+            </span>
+          </div>
         </div>
       )}
 
@@ -262,7 +379,7 @@ export function SequencePanel() {
       {!live && (
       <div className="seq-actions">
         <button
-          className={`btn seq-go ${state === "LOADED" && controlEnabled ? "confirm-ready" : ""}`}
+          className={`btn seq-go ${state === "LOADED" && controlEnabled && nogo.length === 0 ? "confirm-ready" : ""}`}
           disabled={state !== "LOADED" || !controlEnabled}
           title={!controlEnabled ? "Control is off: switch it on first (top bar)" : "Ctrl+click to arm"}
           onClick={(ev) =>
@@ -293,6 +410,16 @@ export function SequencePanel() {
       </div>
       )}
 
+      {state === "LOADED" && nogo.length > 0 && (
+        <div className="seq-nogo" role="status">
+          <span className="seq-nogo-k">Not ready to arm</span>
+          {nogo.map((f) => (
+            <span key={f} className="seq-nogo-v">
+              {f}
+            </span>
+          ))}
+        </div>
+      )}
       {hint && <div className="seq-next hint">{hint}</div>}
 
       {watching && watchCfg && (
@@ -370,10 +497,23 @@ export function SequencePanel() {
                 <tr
                   key={i}
                   ref={i === curStep ? curRowRef : undefined}
-                  className={i === curStep ? "cur" : i < curStep ? "done" : undefined}
+                  className={
+                    confirm && i === confirm.step - 1
+                      ? "waiting"
+                      : i === curStep
+                        ? "cur"
+                        : i < curStep
+                          ? "done"
+                          : undefined
+                  }
                 >
                   <td className="t">T+{fmtT(st.t)} s</td>
                   <td>
+                    {st.confirm && (
+                      <span className="seq-set ask" title={`Aborts after ${st.confirm.timeout_s} s without a confirmation`}>
+                        confirm first: <b>{st.confirm.text}</b>
+                      </span>
+                    )}
                     {Object.entries(st.set).length === 0 &&
                       Object.keys(st.abort_sets ?? {}).length === 0 && (
                         <span className="dim">no change</span>
@@ -397,7 +537,11 @@ export function SequencePanel() {
               ))}
             </tbody>
           </table>
-          <Conditions cfg={preview} activeSets={watching ? activeSets : []} />
+          <Conditions
+            cfg={preview}
+            activeSets={watching ? activeSets : []}
+            nogo={state === "LOADED" && selectedLoaded ? nogo : null}
+          />
         </div>
       )}
       </div>

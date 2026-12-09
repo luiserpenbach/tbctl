@@ -271,6 +271,8 @@ export function StatusBar() {
   const view = useStore((s) => s.view);
   const setView = useStore((s) => s.setView);
 
+  // no moving panels around under the operator during a test
+  const layoutLocked = ["ARMED", "RUNNING", "ABORTING"].includes(seq?.state ?? "");
   const [connOpen, setConnOpen] = useState(false);
   const [recOpen, setRecOpen] = useState(false);
   // re-render each second for heartbeat-age evaluation
@@ -348,7 +350,11 @@ export function StatusBar() {
           v={recLabel}
           tone={recording ? "rec" : ""}
           onClick={() => setRecOpen(true)}
-          title={recording ? "recording — click to add a note or stop" : "click to start a data recording"}
+          title={
+            recording
+              ? "Recording. Click to add a note or stop"
+              : "Not recording. Starts by itself when a sequence is armed; click to start one by hand"
+          }
         />
         <Ann
           k="Control"
@@ -397,7 +403,13 @@ export function StatusBar() {
             </button>
           </>
         ) : (
-          <button className="icon-btn" onClick={() => setEditMode(true)} title="edit layout" aria-label="edit layout">
+          <button
+            className="icon-btn"
+            onClick={() => setEditMode(true)}
+            disabled={layoutLocked}
+            title={layoutLocked ? "Layout is locked while a sequence is armed or running" : "Edit layout"}
+            aria-label="Edit layout"
+          >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
               <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
               <rect x="13.5" y="3.5" width="7" height="4" rx="1.5" />

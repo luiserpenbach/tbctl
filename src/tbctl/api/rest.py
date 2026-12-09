@@ -152,7 +152,8 @@ def build_router(ctx: NodeContext) -> APIRouter:
             | {
                 "redlines_armed": ctx.sequencer.redlines.armed,
                 "abort_sets": ctx.sequencer.redlines.active_sets,
-                "abort_cause": ctx.sequencer.redlines.last_trip,
+                "abort_cause": ctx.sequencer.redlines.last_trip or ctx.sequencer.abort_note,
+                "confirm": ctx.sequencer.confirm_status(),
             },
             "acquisition": {
                 "running": ctx.acq.running,
@@ -165,6 +166,8 @@ def build_router(ctx: NodeContext) -> APIRouter:
                 "active": ctx.recorder.active is not None,
                 "run_id": ctx.recorder.active.run_id if ctx.recorder.active else None,
                 "t_start": ctx.recorder.active.t_start if ctx.recorder.active else None,
+                # started by arming a sequence: stops by itself after the sequence
+                "auto": ctx.auto_record.run_id is not None,
             },
             "control_enabled": ctx.control_enabled,
             "checklist": (
@@ -328,6 +331,16 @@ def build_router(ctx: NodeContext) -> APIRouter:
         except SequencerError as e:
             raise _seq_err(e) from e
         return {"ok": True, "state": ctx.sequencer.state().name}
+
+    @r.post("/sequences/confirm")
+    async def seq_confirm() -> dict:
+        """The operator confirms the step the running sequence waits at."""
+        from tbctl.services.sequencer import SequencerError
+
+        try:
+            return await ctx.sequencer.confirm()
+        except SequencerError as e:
+            raise _seq_err(e) from e
 
     @r.post("/sequences/abort")
     async def seq_abort() -> dict:
@@ -778,6 +791,31 @@ def build_router(ctx: NodeContext) -> APIRouter:
             raise HTTPException(422, [{"loc": "sequences", "msg": m} for m in errors])
         return await apply_channels(ctx, chmap, payload)
 
+    @r.get("/config/connectors")
+    def config_connectors_get() -> dict:
+        loaded = ctx.bundle.connectors
+        return {"connectors": dict(loaded.model.connectors) if loaded else {}}
+
+    @r.post("/config/connectors")
+    def config_connectors_save(payload: dict) -> dict:
+        from pydantic import ValidationError
+
+        from tbctl.config.models import ConnectorMap
+        from tbctl.services.config_editor import apply_connectors
+
+        _switch_guard()
+        try:
+            cmap = ConnectorMap.model_validate(payload)
+        except ValidationError as e:
+            raise HTTPException(
+                422,
+                [
+                    {"loc": ".".join(str(x) for x in err["loc"]), "msg": err["msg"]}
+                    for err in e.errors()
+                ],
+            ) from e
+        return apply_connectors(ctx, cmap)
+
     # ------------------------------------------------ checklists (phase 15)
 
     def _read_checklists() -> dict[str, list[str]]:
@@ -958,7 +996,11 @@ def build_router(ctx: NodeContext) -> APIRouter:
         except Exception as e:
             raise HTTPException(502, f"switch failed (previous connection restored): {e}") from e
         ctx.sim = ctx.iface.is_sim
-        return ctx.device_mgr.info()
+        # usb / ethernet become the start-up default (channels.yaml); sim never
+        from tbctl.services.config_editor import persist_connection
+
+        saved = persist_connection(ctx, body.mode, ctx.device_mgr.ip)
+        return {**ctx.device_mgr.info(), "default_saved": saved}
 
     @r.post("/connection/deploy-lua")
     async def connection_deploy() -> dict:

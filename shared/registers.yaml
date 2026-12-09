@@ -18,7 +18,10 @@ meta:
   # Version of the host<->Lua register interface + interpreter logic.
   # Python refuses to talk to a Lua interpreter reporting a different version.
   # 2: 22-bit output words (CIO0-3, DAC0/DAC1 as outputs), u32 table fields.
-  interp_version: 2
+  # 3: confirmation steps: bit 22 of a main step word holds the sequence
+  #    before that step until CMD CONTINUE; HOLD register. A version 2 script
+  #    still runs every sequence that has no confirmation step.
+  interp_version: 3
 
 # ---------------------------------------------------------------------------
 # USER_RAM slot allocation.
@@ -63,6 +66,9 @@ slots:
     ELAPSED_MS:
       slot: USER_RAM0_U32
       desc: "ms since FIRE (or since abort start while ABORTING)."
+    HOLD:
+      slot: USER_RAM10_U16
+      desc: "1-based index of the step waiting for CMD CONTINUE; 0 = not waiting."
 
 # ---------------------------------------------------------------------------
 # FIFO used for host -> Lua step-table upload (§5 wire format).
@@ -92,6 +98,7 @@ enums:
     FIRE: 3
     ABORT: 4
     RESET: 5
+    CONTINUE: 6   # release the step the sequence is holding at (HOLD)
   state:
     IDLE: 0
     LOADED: 1

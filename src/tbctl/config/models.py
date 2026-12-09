@@ -547,6 +547,18 @@ class Precondition(StrictModel):
         return self
 
 
+class StepConfirm(StrictModel):
+    """The sequence waits before this step until the operator confirms.
+
+    The device holds the step (and everything after it) while its clock,
+    heartbeat check and igniter guard keep running; the confirmation is
+    logged as an event. Without a confirmation within `timeout_s` the node
+    aborts the sequence."""
+
+    text: str = Field(min_length=1, max_length=80)
+    timeout_s: float = Field(gt=0, le=3600)
+
+
 class SeqStep(StrictModel):
     t: float = Field(ge=0)
     set: dict[str, StepValue] = {}
@@ -554,6 +566,13 @@ class SeqStep(StrictModel):
     # Sequence.abort_sets) from this step on. Host-side only: the device
     # table gets the unchanged output word for a step that only does this.
     abort_sets: dict[str, AbortSetAction] = {}
+    # Name of the sequence variable that sets the wait before this step (the
+    # gap to the step before it, or to the start for the first step). `t`
+    # stays the resolved time, so the compiler and the device table do not
+    # know about variables; the model only checks that the two agree.
+    wait: str | None = None
+    # Wait for the operator before this step (after its wait has passed).
+    confirm: StepConfirm | None = None
 
     @model_validator(mode="after")
     def _not_empty(self) -> SeqStep:
@@ -567,6 +586,10 @@ class SeqStep(StrictModel):
         data = handler(self)
         if not data.get("abort_sets"):
             data.pop("abort_sets", None)
+        if data.get("wait") is None:
+            data.pop("wait", None)
+        if data.get("confirm") is None:
+            data.pop("confirm", None)
         return data
 
 
@@ -589,6 +612,24 @@ class Redline(StrictModel):
         if self.min is not None and self.max is not None and self.min >= self.max:
             raise ValueError("redline min must be < max")
         return self
+
+
+def _check_waits(steps: list[SeqStep], what: str, variables: dict[str, float]) -> None:
+    """A step that names a variable must sit exactly that long after the step
+    before it. Catches a variable changed by hand in the file without the
+    step times."""
+    prev_t = 0.0
+    for i, step in enumerate(steps):
+        if step.wait is not None:
+            if step.wait not in variables:
+                raise ValueError(f"{what}[{i}]: variable {step.wait!r} is not defined")
+            gap, want = step.t - prev_t, variables[step.wait]
+            if abs(gap - want) > 0.0005:
+                raise ValueError(
+                    f"{what}[{i}]: wait is {gap * 1000:.0f} ms but variable "
+                    f"{step.wait!r} is {want * 1000:.0f} ms"
+                )
+        prev_t = step.t
 
 
 def _check_steps(steps: list[SeqStep], what: str, max_duration_s: float | None) -> None:
@@ -625,6 +666,29 @@ class Sequence(StrictModel):
     # them (`abort_sets` of a step); none is active before the first such
     # step. `redlines` stay active in addition, whatever the sets.
     abort_sets: dict[str, list[Redline]] = {}
+    # Operator-defined times in seconds (e.g. ox_lead: 0.05). A step uses one
+    # as the wait before it with `wait: <name>`.
+    variables: dict[str, float] = {}
+
+    @field_validator("variables")
+    @classmethod
+    def _variables(cls, v: dict[str, float]) -> dict[str, float]:
+        for name, value in v.items():
+            if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]{0,31}$", name):
+                raise ValueError(
+                    f"variable name {name!r}: letters, digits and _ only, starting with a letter"
+                )
+            if not 0 <= value <= MAX_SEQUENCE_S:
+                raise ValueError(f"variable {name!r} must be 0..{MAX_SEQUENCE_S:.0f} s")
+        return v
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_variables(self, handler):
+        # sequences without variables keep the form they always had
+        data = handler(self)
+        if not data.get("variables"):
+            data.pop("variables", None)
+        return data
 
     @field_validator("abort_sets")
     @classmethod
@@ -645,6 +709,8 @@ class Sequence(StrictModel):
     def _validate(self) -> Sequence:
         _check_steps(self.steps, "steps", self.max_duration_s or MAX_SEQUENCE_S)
         _check_steps(self.abort, "abort", None)
+        _check_waits(self.steps, "steps", self.variables)
+        _check_waits(self.abort, "abort", self.variables)
         active: set[str] = set()
         for i, step in enumerate(self.steps):
             for name, action in step.abort_sets.items():
@@ -664,7 +730,13 @@ class Sequence(StrictModel):
                 raise ValueError(f"abort[{i}]: the abort sequence cannot switch abort sets")
             if not step.set:
                 raise ValueError(f"abort[{i}]: step needs `set`")
+            if step.confirm is not None:
+                raise ValueError(f"abort[{i}]: the abort sequence cannot wait for a confirmation")
         return self
+
+    def confirm_times(self) -> list[float]:
+        """Planned time (s after FIRE) of every step that waits for a confirmation."""
+        return [s.t for s in self.steps if s.confirm is not None]
 
     def abort_set_schedule(self) -> list[tuple[float, str, bool]]:
         """(t_s, set name, active) for every activation / deactivation by a step."""
@@ -924,6 +996,52 @@ def cross_validate_sim(cfg: SimConfig, chmap: ChannelMap) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# connectors.yaml (optional): connector label on the electronics box -> T7 pin
+# ---------------------------------------------------------------------------
+
+_CONNECTOR_LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._/-]*$")
+
+
+def check_t7_pin(pin: str) -> str:
+    """A pin a channel can sit on: AIN0-127, FIO0-7, EIO0-7, CIO0-3, DAC0-1."""
+    if _AIN_RE.match(pin):
+        if ain_number(pin) > 127:
+            raise ValueError(f"{pin!r}: analog inputs are AIN0..AIN127")
+        return pin
+    try:
+        output_bit(pin)
+    except ValueError:
+        raise ValueError(
+            f"{pin!r} is not a T7 pin (AIN0-127, FIO0-7, EIO0-7, CIO0-3, DAC0-1)"
+        ) from None
+    return pin
+
+
+class ConnectorMap(StrictModel):
+    """Lookup for people only: the rigger sees the label on the box, the node
+    only ever uses a channel's `hw` pin."""
+
+    connectors: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate(self) -> ConnectorMap:
+        for label, pin in self.connectors.items():
+            if len(label) > 24 or not _CONNECTOR_LABEL_RE.match(label):
+                raise ValueError(
+                    f"connector label {label!r}: 1-24 characters, letters, digits, "
+                    "space and . _ / - only, starting with a letter or digit"
+                )
+            try:
+                check_t7_pin(pin)
+            except ValueError as e:
+                raise ValueError(f"connector {label!r}: {e}") from None
+        pins = list(self.connectors.values())
+        if dupes := {p for p in pins if pins.count(p) > 1}:
+            raise ValueError(f"pins with more than one connector: {sorted(dupes)}")
+        return self
+
+
+# ---------------------------------------------------------------------------
 # §4.3 dashboard
 # ---------------------------------------------------------------------------
 
@@ -938,6 +1056,7 @@ PanelType = Literal[
     "pid",
     "checklist_panel",
     "xy",
+    "readout",
 ]
 
 
@@ -969,7 +1088,7 @@ class Panel(StrictModel):
     y: int = Field(ge=0)
     w: int = Field(ge=1)
     h: int = Field(ge=1)
-    channels: list[str] = []  # tags or glob patterns (value_table)
+    channels: list[str] = []  # tags or glob patterns (value_table, readout)
     y_axis: YAxisConfig = YAxisConfig()
     pid: str | None = None  # which P&ID config a `pid` panel shows
     title: str | None = None  # custom header text (defaults to the type name)

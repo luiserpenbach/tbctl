@@ -1,0 +1,73 @@
+# Connector map for the Hopper test stand: label on the electronics box -> T7 pin.
+# Derived 2026-12-09 from configs-hopper/channels.yaml (channel names and pins,
+# which follow the SEN-20 DB37 table and the VLV-21 software overview) and
+# checked against tools/pico/README.md "Wiring" (AIN60 = sen_a.v01,
+# AIN58 = sen_a.v02) and TODO.md. The labels are the board channel names
+# (SEN-A V01 ..., VALVE-01 ...): the repo holds no table of the M12 connector
+# labels on the box. CHECK EVERY LINE AGAINST THE BOX before relying on it,
+# and rename the labels to what is printed there (Settings > Channels > Connectors).
+# SEN-A is on Mux80 X3 (AIN48-71), SEN-B on X4 (AIN72-95 = X3 + 24).
+# The node never reads this file; a channel's `hw` pin is what it uses.
+connectors:
+  SEN-A V01: AIN60
+  SEN-A V02: AIN58
+  SEN-A V03: AIN56
+  SEN-A V04: AIN54
+  SEN-A V05: AIN50
+  SEN-A V06: AIN65
+  SEN-A V07: AIN67
+  SEN-A V08: AIN63
+  SEN-A V09: AIN52
+  SEN-A V10: AIN48
+  SEN-A V11: AIN66
+  SEN-A V12: AIN62
+  SEN-A V13: AIN59
+  SEN-A V14: AIN53
+  SEN-A V15: AIN49
+  SEN-A I01: AIN64
+  SEN-A I02: AIN61
+  SEN-A I03: AIN57
+  SEN-A I04: AIN55
+  SEN-A I05: AIN51
+  SEN-A HK2: AIN69
+  SEN-B V01: AIN84
+  SEN-B V02: AIN82
+  SEN-B V03: AIN80
+  SEN-B V04: AIN78
+  SEN-B V05: AIN74
+  SEN-B V06: AIN89
+  SEN-B V07: AIN91
+  SEN-B V08: AIN87
+  SEN-B V09: AIN76
+  SEN-B V10: AIN72
+  SEN-B V11: AIN90
+  SEN-B V12: AIN86
+  SEN-B V13: AIN83
+  SEN-B V14: AIN77
+  SEN-B V15: AIN73
+  SEN-B I01: AIN88
+  SEN-B I02: AIN85
+  SEN-B I03: AIN81
+  SEN-B I04: AIN79
+  SEN-B I05: AIN75
+  SEN-B HK2: AIN93
+  VALVE-01: DAC1
+  VALVE-02: FIO2
+  VALVE-03: FIO6
+  VALVE-04: EIO3
+  VALVE-05: EIO7
+  VALVE-06: DAC0
+  VALVE-07: FIO0
+  VALVE-08: FIO4
+  VALVE-09: CIO2
+  VALVE-10: EIO5
+  VALVE-11: FIO1
+  VALVE-12: FIO5
+  VALVE-13: CIO0
+  VALVE-14: CIO3
+  VALVE-15: EIO4
+  VALVE-16: FIO3
+  VALVE-17: FIO7
+  VALVE-18: CIO1
+  VALVE-19: EIO2
+  VALVE-20: EIO6

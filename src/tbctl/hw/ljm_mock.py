@@ -62,6 +62,7 @@ from tbctl.hw.registers_gen import (
     SeqError,
     SeqState,
 )
+from tbctl.seqtable import HOLD_FLAG
 from tbctl.services.thermocouple import T7_TEMP_SENSOR_AIN, t7_temp_sensor_volts, type_k_emf_mv
 
 _NAME_OF = REG_NAME  # logical -> LJM register name
@@ -170,6 +171,9 @@ class LuaSequencerSim:
         self.crc = 0
         self.cur_step = 0  # 1-based index of next step (main or abort)
         self.elapsed_ms = 0
+        self.step_hold: list[bool] = []  # main steps that wait for CMD CONTINUE
+        self.hold = 0  # 1-based step the run is waiting at, 0 = none
+        self.delay_ms = 0  # how far the remaining steps are shifted by holds
         self.igniter_on_ms = 0
         self.hb_last_value = 0
         self.hb_last_change_ms = 0
@@ -186,6 +190,7 @@ class LuaSequencerSim:
         m._regs[_NAME_OF["CRC16"]] = float(self.crc)
         m._regs[_NAME_OF["CUR_STEP"]] = float(self.cur_step)
         m._regs[_NAME_OF["ELAPSED_MS"]] = float(self.elapsed_ms)
+        m._regs[_NAME_OF["HOLD"]] = float(self.hold)
         m._regs[_NAME_OF["INTERP_VERSION"]] = float(INTERP_VERSION)
 
     # -- helpers -----------------------------------------------------------
@@ -199,6 +204,7 @@ class LuaSequencerSim:
         self.elapsed_ms = 0
         self.cur_step = 1
         self.igniter_on_ms = 0
+        self.hold = 0
         if self.n_abort == 0:
             # empty abort table (compiler forbids it, but be safe): safe word now
             self._apply_word(self.safe_word)
@@ -231,17 +237,23 @@ class LuaSequencerSim:
         if len(raw) != expect:
             return False
         step_t, step_w, abort_t, abort_w = [], [], [], []
+        step_hold: list[bool] = []
         off = HEADER_BYTES
         for dst_t, dst_w, count in ((step_t, step_w, n_steps), (abort_t, abort_w, n_abort)):
             prev = -1
+            main = dst_t is step_t
             for _ in range(count):
                 t_ms, word = struct.unpack_from("<II", raw, off)
                 off += STEP_BYTES
-                if t_ms < prev or word > OUTPUT_WORD_MASK:
+                # the hold flag (bit 22) is valid in the main table only
+                top = (HOLD_FLAG | OUTPUT_WORD_MASK) if main else OUTPUT_WORD_MASK
+                if t_ms < prev or word > top:
                     return False  # non-monotonic / out-of-range word
                 prev = t_ms
                 dst_t.append(t_ms)
-                dst_w.append(word)
+                dst_w.append(word & OUTPUT_WORD_MASK)
+                if main:
+                    step_hold.append(bool(word & HOLD_FLAG))
         (crc_stated,) = struct.unpack_from("<H", raw, off)
         crc_actual = crc16_ccitt_false(raw[:off])
         if crc_stated != crc_actual:
@@ -250,6 +262,7 @@ class LuaSequencerSim:
             return False
         self.n_steps, self.n_abort = n_steps, n_abort
         self.step_t, self.step_w = step_t, step_w
+        self.step_hold = step_hold
         self.abort_t, self.abort_w = abort_t, abort_w
         self.dio_inhibit, self.safe_word = inhibit, safe
         self.igniter_guard_ms, self.igniter_mask = guard, mask
@@ -281,6 +294,8 @@ class LuaSequencerSim:
             self.elapsed_ms = 0
             self.cur_step = 1
             self.igniter_on_ms = 0
+            self.hold = 0
+            self.delay_ms = 0
             self._publish()
         elif cmd == Cmd.ABORT:
             if self.state == SeqState.RUNNING:
@@ -302,6 +317,12 @@ class LuaSequencerSim:
             self.error = SeqError.NONE
             self.cur_step = 0
             self.elapsed_ms = 0
+            self._publish()
+        elif cmd == Cmd.CONTINUE and self.state == SeqState.RUNNING and self.hold > 0:
+            # the released step is applied in this tick (elapsed_ms + 1)
+            self.delay_ms = self.elapsed_ms + 1 - self.step_t[self.hold - 1]
+            self.step_hold[self.hold - 1] = False
+            self.hold = 0
             self._publish()
 
     # -- the 1 ms tick ------------------------------------------------------
@@ -345,7 +366,10 @@ class LuaSequencerSim:
             self.elapsed_ms += 1
             # catch-up semantics: apply every due step, in order
             i = self.cur_step
-            while i <= self.n_steps and self.step_t[i - 1] <= self.elapsed_ms:
+            while i <= self.n_steps and self.step_t[i - 1] + self.delay_ms <= self.elapsed_ms:
+                if self.step_hold[i - 1]:
+                    self.hold = i  # wait here for CMD CONTINUE
+                    break
                 self._apply_word(self.step_w[i - 1])
                 i += 1
             self.cur_step = i
