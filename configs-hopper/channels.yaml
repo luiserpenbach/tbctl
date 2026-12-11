@@ -26,6 +26,7 @@ device:
   connection: ethernet   # node on the ROCK 4C+ (bench LAN); "usb" for a laptop
   watchdog_timeout_s: 5
   record_outputs: true
+  mux80: true            # Mux80 fitted (SEN-A/SEN-B on AIN48-95); without it only AIN0-13
 
 rate_groups:
   default: {rate_hz: 100}

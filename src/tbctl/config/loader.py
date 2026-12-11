@@ -21,6 +21,7 @@ from tbctl.config.models import (
     ReviewConfig,
     Sequence,
     SimConfig,
+    cross_validate_connectors,
     cross_validate_pid,
     cross_validate_review,
     cross_validate_sequence,
@@ -194,6 +195,10 @@ def load_config_dir(config_dir: Path) -> ConfigBundle:
     if connectors_path.is_file():
         try:
             bundle.connectors = load_connectors(connectors_path)
+            errors.extend(
+                f"{connectors_path}: {m}"
+                for m in cross_validate_connectors(bundle.connectors.model, channels.model)
+            )
         except ConfigError as e:
             errors.append(str(e))
     for sub, loader, target in (

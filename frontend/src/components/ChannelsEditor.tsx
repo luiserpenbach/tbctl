@@ -32,7 +32,7 @@ interface Chan {
 
 interface Config {
   // start-up connection and watchdog: not edited here, sent back untouched
-  device: { ip: string; connection: string; watchdog_timeout_s: number; record_outputs?: boolean };
+  device: { ip: string; connection: string; watchdog_timeout_s: number; record_outputs?: boolean; mux80?: boolean };
   rate_groups: Record<string, { rate_hz: number }>;
   channels: Chan[];
 }
@@ -56,6 +56,8 @@ const SUP = ["", "", "²", "³", "⁴", "⁵", "⁶", "⁷"];
 const isAin = (pin: string) => /^AIN\d+$/.test(pin);
 const isInput = (k: Chan["kind"]) => k === "analog_in" || k === "thermocouple_k";
 const isOutput = (k: Chan["kind"]) => k === "valve" || k === "igniter";
+/** Extended analog inputs (AIN16-127) only exist with a Mux80. */
+const needsMux80 = (pin: string) => /^AIN\d+$/.test(pin) && Number(pin.slice(3)) > 15;
 const PIN_RE = /^(AIN([0-9]|[1-9][0-9]|1[01][0-9]|12[0-7])|[FE]IO[0-7]|CIO[0-3]|DAC[01])$/;
 const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,23}$/;
 
@@ -770,7 +772,7 @@ function ChannelForm({
 }
 
 /** First reason the connector table cannot be saved, or null. */
-function connectorProblem(rows: ConnRow[]): string | null {
+function connectorProblem(rows: ConnRow[], mux80: boolean): string | null {
   const labels = new Set<string>();
   const pins = new Set<string>();
   for (const r of rows) {
@@ -779,6 +781,8 @@ function connectorProblem(rows: ConnRow[]): string | null {
       return `"${r.label}": up to 24 letters, digits, spaces and . _ / - only.`;
     if (!PIN_RE.test(r.pin))
       return `"${r.pin}" is not a T7 pin (AIN0-127, FIO0-7, EIO0-7, CIO0-3, DAC0-1).`;
+    if (!mux80 && needsMux80(r.pin))
+      return `${r.pin} needs a Mux80. This device is set up without one (mux80 in channels.yaml).`;
     if (labels.has(r.label)) return `Label ${r.label} is there twice.`;
     if (pins.has(r.pin)) return `Pin ${r.pin} has two labels.`;
     labels.add(r.label);
@@ -854,7 +858,7 @@ export function ChannelsEditor() {
     }
   };
 
-  const connProblem = connectorProblem(conns);
+  const connProblem = connectorProblem(conns, cfg?.device.mux80 ?? false);
   const updConn = (i: number, patch: Partial<ConnRow>) => {
     setConns(conns.map((r, j) => (j === i ? { ...r, ...patch } : r)));
     setConnDirty(true);

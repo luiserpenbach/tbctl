@@ -15,6 +15,7 @@ MULTIRATE_YAML = """
 device:
   ip: 192.168.10.20
   watchdog_timeout_s: 5
+  mux80: true
 rate_groups:
   default: {rate_hz: 50}
   fast:    {rate_hz: 1000}

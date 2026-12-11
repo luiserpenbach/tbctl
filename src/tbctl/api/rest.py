@@ -800,7 +800,7 @@ def build_router(ctx: NodeContext) -> APIRouter:
     def config_connectors_save(payload: dict) -> dict:
         from pydantic import ValidationError
 
-        from tbctl.config.models import ConnectorMap
+        from tbctl.config.models import ConnectorMap, cross_validate_connectors
         from tbctl.services.config_editor import apply_connectors
 
         _switch_guard()
@@ -814,6 +814,8 @@ def build_router(ctx: NodeContext) -> APIRouter:
                     for err in e.errors()
                 ],
             ) from e
+        if errors := cross_validate_connectors(cmap, ctx.bundle.channels.model):
+            raise HTTPException(422, [{"loc": "connectors", "msg": m} for m in errors])
         return apply_connectors(ctx, cmap)
 
     # ------------------------------------------------ checklists (phase 15)
