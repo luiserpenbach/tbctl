@@ -140,6 +140,10 @@ class DeviceConfig(StrictModel):
     # output (valve / igniter) as a 0/1 channel (1 = open / on) in the
     # fastest rate group. hopper-test-lab times ignition from these edges.
     record_outputs: bool = True
+    # A Mux80 is fitted. Without one the T7 only has AIN0-13 (plus the
+    # internal AIN14/15), so a pin above that cannot exist: refuse it instead
+    # of streaming a floating reading.
+    mux80: bool = False
 
     def ljm_open_args(self) -> tuple[str, str]:
         """(connection_type, identifier) for LJM openS."""
@@ -154,6 +158,15 @@ class DeviceConfig(StrictModel):
         if len(parts) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
             raise ValueError(f"invalid IPv4 address {v!r}")
         return v
+
+
+def needs_mux80(pin: str | None) -> bool:
+    """True for an extended analog input (AIN16-127), which only exists
+    with a Mux80. AIN0-13 are the T7's own terminals, AIN14/15 internal."""
+    return bool(pin) and bool(_AIN_RE.match(pin)) and ain_number(pin) > 15
+
+
+MUX80_HINT = "needs a Mux80: set `mux80: true` under `device:` in channels.yaml if one is fitted"
 
 
 class RateGroup(StrictModel):
@@ -367,6 +380,13 @@ class ChannelMap(StrictModel):
                     f"{c.tag}: {c.negative_ch} is its differential negative input, "
                     "so no channel can use it"
                 )
+        if not self.device.mux80:
+            for c in self.channels:
+                if isinstance(c, DerivedChannel):
+                    continue
+                for pin in (c.hw, getattr(c, "negative_ch", None)):
+                    if needs_mux80(pin):
+                        raise ValueError(f"{c.tag}: {pin} {MUX80_HINT}")
         if "default" not in self.rate_groups:
             raise ValueError("rate_groups must define 'default'")
         for c in self.channels:
@@ -1039,6 +1059,17 @@ class ConnectorMap(StrictModel):
         if dupes := {p for p in pins if pins.count(p) > 1}:
             raise ValueError(f"pins with more than one connector: {sorted(dupes)}")
         return self
+
+
+def cross_validate_connectors(cmap: ConnectorMap, chmap: ChannelMap) -> list[str]:
+    """Connector pins that cannot exist on this device."""
+    if chmap.device.mux80:
+        return []
+    return [
+        f"connector {label!r}: {pin} {MUX80_HINT}"
+        for label, pin in cmap.connectors.items()
+        if needs_mux80(pin)
+    ]
 
 
 # ---------------------------------------------------------------------------

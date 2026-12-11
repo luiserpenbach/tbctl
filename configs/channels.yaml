@@ -22,6 +22,7 @@ device:
   connection: ethernet   # "usb" for laptop bench testing (ip then ignored)
   watchdog_timeout_s: 5
   record_outputs: true   # stream FIO_EIO_STATE -> valve/igniter 0/1 channels
+  mux80: true            # a Mux80 is fitted: AIN16-127 exist (without it only AIN0-13)
 
 rate_groups:
   default: {rate_hz: 50}

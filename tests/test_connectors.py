@@ -219,6 +219,7 @@ async def test_switch_to_usb_is_saved_as_default(client, fake_t7):
         "connection": "usb",
         "watchdog_timeout_s": 5,
         "record_outputs": True,
+        "mux80": True,
     }
     assert list((client.cfg / ".backups").glob("channels.*.yaml"))
     assert client.ctx.bundle.channels.model.device.connection == "usb"
