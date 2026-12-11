@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon-WOHP1jxZ.svg" />
+    <title>Hopper Operator</title>
+    <script>
+      // theme before first paint (mirrors src/theme-pref.ts), so no flash
+      try {
+        var pref = localStorage.getItem("tbctl.theme") || "system";
+        var light = pref === "light" || (pref === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+        document.documentElement.dataset.theme = pref === "mono" || pref === "graphite" ? pref : light ? "light" : "dark";
+      } catch (e) {}
+    </script>
+    <script type="module" crossorigin src="/assets/index-Dch5s8ET.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-Bi9Okm_n.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
